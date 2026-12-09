@@ -1036,7 +1036,11 @@ class _EngineCore:
         )
 
     def _activate_limit_order(self, order: Order) -> None:
-        """Activate a limit order: fill crossing portion as taker, rest as maker."""
+        """Activate a limit order: fill crossing portion as taker, rest as maker.
+
+        ``cancel_after`` at or before activation acts as immediate-or-cancel:
+        an unfilled remainder never enters the passive maker queue.
+        """
         book = self._live_book(order)
         crossing_fill = self._fill_sim.try_fill_crossing_limit_order(
             order, book, self._current_time,
@@ -1045,6 +1049,13 @@ class _EngineCore:
             self._apply_fill(order, crossing_fill)
 
         if order.size - order.filled_size <= _EPS_SHARE:
+            return
+
+        if order.cancel_after is not None and self._current_time >= order.cancel_after:
+            if order.filled_size > 0:
+                order.status = OrderStatus.EXPIRED
+            else:
+                self._reject_order(order)
             return
 
         # Rest the remainder. Register against the same live book so the

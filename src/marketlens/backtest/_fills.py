@@ -297,6 +297,22 @@ class FillSimulator:
         else:
             fill_price = yes_vwap
 
+        # Crossing limits are taker executions too. Apply the configured
+        # adverse execution allowance without violating the submitted limit.
+        # If the allowance would breach the limit, the order cannot cross at
+        # this price and must remain open for a later book update.
+        if self._slippage_bps != 0.0:
+            slip = fill_price * self._slippage_bps / 10_000.0
+            if order.side in (OrderSide.BUY_YES, OrderSide.BUY_NO):
+                fill_price += slip
+                if fill_price > limit_price + _PRICE_EPS:
+                    return None
+            else:
+                fill_price -= slip
+                if fill_price < limit_price - _PRICE_EPS:
+                    return None
+            fill_price = max(0.0, min(1.0, fill_price))
+
         fill_size_q = _qs(total_filled)
         if fill_size_q <= 0.0:
             return None
