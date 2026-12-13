@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "marketlens"
-version = "1.8.14"
-description = "Python SDK for Polymarket historical data and backtesting. Tick-level L2 order book snapshots and deltas, trades, candles, full book reconstruction, and a strategy backtesting engine with realistic execution."
+version = "1.8.15"
+description = "Polymarket historical order book data and backtesting. Full depth L2 snapshots about every 60s plus every price change between them at millisecond resolution, trades and candles. Crypto up/down (5m, 15m, hourly) and equities since 2026-03-01, sports since June, weather since July, esports and politics since August 2026. Parquet exports, REST API, tick level backtest engine. Free key: markets open in the last 7 days, 2M rows once. Full archive $39/mo. https://marketlens.trade/polymarket-historical-data"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"

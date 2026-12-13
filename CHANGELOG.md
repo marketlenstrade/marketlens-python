@@ -2,6 +2,10 @@
 
 All notable changes to the `marketlens` Python SDK, version by version.
 
+## [1.8.15] 2026-12-13
+
+* Docs: the PyPI summary and README say what the data covers, when it starts, what a free key reads and what the full archive costs. No code changes.
+
 ## [1.8.14] 2026-11-26
 
 * A streamed `AlphaStrategy` backtest skips a bar whose book has an empty side, as a `data_dir` run already did. The SDK reads a missing side as 0.5, so a streamed run could trade at that made-up price: the README `MomentumTilt` example on one day of `btc-up-or-down-5m` reported billions in profit streamed against a loss from `data_dir`. Both modes now give the same bars, fills and P&L. Streamed alpha results change for any strategy that met a one-sided book; `Strategy` backtests and `data_dir` runs do not change.

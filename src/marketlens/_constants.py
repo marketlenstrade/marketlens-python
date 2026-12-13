@@ -1,6 +1,6 @@
 import httpx
 
-VERSION = "1.8.14"
+VERSION = "1.8.15"
 DEFAULT_BASE_URL = "https://api.marketlens.trade/v1"
 DEFAULT_MAX_RETRIES = 2
 

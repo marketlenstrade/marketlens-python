@@ -10,7 +10,7 @@ Polymarket historical data and backtesting in Python. Marketlens records every o
 pip install marketlens
 ```
 
-Python 3.10+. Get a free API key at [marketlens.trade](https://marketlens.trade/?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) and export it as `MARKETLENS_API_KEY`. Order book history starts 2026-03-01; a free key reads markets open in the last 7 days, with 2M data rows once.
+Python 3.10+. Get a free API key at [marketlens.trade](https://marketlens.trade/?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) and export it as `MARKETLENS_API_KEY`. Order book history starts 2026-03-01; a free key reads markets open in the last 7 days, with 2M data rows once. Pro reads the full archive for $39/mo.
 
 ## Quickstart
 
