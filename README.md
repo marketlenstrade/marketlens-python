@@ -393,6 +393,7 @@ Async: use `AsyncMarketLens`, every method has an async counterpart. See also [P
 | [`backtest_basic.py`](examples/backtest_basic.py) | Spread-timing strategy on a rolling series |
 | [`backtest_limit_orders.py`](examples/backtest_limit_orders.py) | Market-making with CLOB queue position simulation |
 | [`backtest_surface.py`](examples/backtest_surface.py) | Surface mispricing with spot-distance filtering |
+| [`backtest_svcca.py`](examples/backtest_svcca.py) | Research-only, settlement-verified structural arbitrage replay ([method and limits](docs/SVCCA.md)) |
 | [`backtest_portfolio.py`](examples/backtest_portfolio.py) | Multi-series portfolio with shared capital |
 | [`backtest_alpha.py`](examples/backtest_alpha.py) | Signal-level momentum tilt with target weights |
 | [`execution_cost.py`](examples/execution_cost.py) | Book depth, spread, impact and slippage |

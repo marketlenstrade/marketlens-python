@@ -1,0 +1,90 @@
+[
+  {
+    "t": 1780697073000,
+    "kind": "metadata",
+    "market_ids": [
+      "560dd428-6d8c-5abf-955a-a0342bfb90a4"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697079000,
+    "kind": "metadata",
+    "market_ids": [
+      "50318d7f-e3a9-5f79-aa44-01c01fd6eabb"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697084000,
+    "kind": "metadata",
+    "market_ids": [
+      "a3ad246b-e7ee-53f1-808e-978c26df1dcc"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697089000,
+    "kind": "metadata",
+    "market_ids": [
+      "76bee848-d779-511e-af42-afb2263e38df"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697098000,
+    "kind": "metadata",
+    "market_ids": [
+      "6a7a08b9-7f20-5c46-a6bd-1363da0f3b4f"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697111000,
+    "kind": "metadata",
+    "market_ids": [
+      "44492cfd-eff0-55fb-91ab-839ad2874001"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697128000,
+    "kind": "metadata",
+    "market_ids": [
+      "cb7bb8fb-e46c-57a3-8bd5-fbab776d80a6"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697155000,
+    "kind": "metadata",
+    "market_ids": [
+      "93be5558-0a86-5e38-8401-19187e7d1305"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697203000,
+    "kind": "metadata",
+    "market_ids": [
+      "92b09ccf-ad2d-5f78-a828-6a8e995094df"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780697841000,
+    "kind": "metadata",
+    "market_ids": [
+      "f7b865a7-78aa-54c8-b8a1-91430b6d569f"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  },
+  {
+    "t": 1780698487000,
+    "kind": "metadata",
+    "market_ids": [
+      "5ce3c3d9-74c8-5bef-a4dc-c08e94fc831b"
+    ],
+    "reason": "missing_contemporaneous_resolution_rules"
+  }
+]
