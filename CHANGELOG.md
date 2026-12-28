@@ -2,6 +2,10 @@
 
 All notable changes to the `marketlens` Python SDK, version by version.
 
+## [1.8.16] 2026-12-28
+
+* The MCP server instructions and both agent skills tell the agent to choose the period the question needs, and to say which dates an answer covers and where the rest is when a free key limited it. No other code changes.
+
 ## [1.8.15] 2026-12-13
 
 * Docs: the PyPI summary and README say what the data covers, when it starts, what a free key reads and what the full archive costs. No code changes.

@@ -48,6 +48,8 @@ Pick the cheapest call that answers the question. Measured on one BTC 5 minute m
 
 So: candles and metrics for price and spread history, `trades` for the tape, `exports.download` for tick-level books (then read the file as often as you like), and avoid walking books over the API on a free key.
 
+Choose the period the question needs, not the period that is free. If your answer covers less because the key is free, say which dates it covers and give the user the link to the rest: https://marketlens.trade/console/billing?checkout=pro (Pro, $39/mo).
+
 If a call raises `FreeAllowanceExhaustedError`, `HistoryWindowError` or `IncompleteExportError`, stop and show the user the message: it carries what is needed and the upgrade link (Pro reads the full archive). Do not retry, and do not create another account to get around it; accounts sharing a network get blocked.
 
 ## 3. Find the market (free)
