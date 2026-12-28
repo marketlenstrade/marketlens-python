@@ -91,12 +91,19 @@ def _effective_window(market: Market, after_ms: int | None, before_ms: int | Non
     return (lo, hi)
 
 
+def _data_end(market: Market) -> int | None:
+    """When a market's rows stop being tradeable: the platform's resolution,
+    else ``data_end``, the last non-empty snapshot, which can miss the last
+    minute of trading. None while the market is open."""
+    return market.platform_resolved_at or market.data_end
+
+
 def _stream_window(market: Market, after_ms: int | None, before_ms: int | None) -> tuple[int | None, int | None]:
     """The window a market's events are replayed in: :func:`_effective_window`
-    ending no later than ``data_end`` (the platform's resolution or the last
-    non-empty book); rows after it are settled books nothing trades against."""
+    ending no later than :func:`_data_end`; rows after it are settled books
+    nothing trades against."""
     lo, hi = _effective_window(market, after_ms, before_ms)
-    end = market.data_end
+    end = _data_end(market)
     if end is not None and (hi is None or end < hi):
         hi = end
     return (lo, hi)
@@ -145,7 +152,7 @@ def _coverage_gap(market: Market, after_ms: int | None, before_ms: int | None) -
     lo, hi = _effective_window(market, after_ms, before_ms)
     if lo is not None and hi is not None and hi <= lo:
         return "outside window"
-    start, end = market.data_start, market.data_end
+    start, end = market.data_start, _data_end(market)
     if start is None:
         return None
     if hi is not None and start >= hi:
@@ -369,7 +376,8 @@ class _EngineCore:
         self._strategy = strategy
         self._config = config or BacktestConfig()
 
-        self._auto_fees = self._config.fees == "polymarket"
+        self._auto_fees = self._config.fees == "polymarket" and self._config.fee_model is None
+        self._fee_models: dict[str, FeeModel] = {}  # market_id → its Polymarket fees
         self._auto_merge = self._config.auto_merge
         fee_model = self._config.fee_model or ZeroFeeModel()
         self._fill_sim = FillSimulator(
@@ -392,8 +400,8 @@ class _EngineCore:
         self._settlements: list[SettlementRecord] = []
         self._equity_curve: list[dict] = []
         self._cash_rejected = 0
-        # Running tallies for the live progress stats (settled-with-position).
-        self._n_settled = 0
+        # Running tallies for the live progress stats (finished markets that traded).
+        self._n_traded = 0
         self._n_wins = 0
 
         self._targets: dict[str, Any] = {}
@@ -834,8 +842,8 @@ class _EngineCore:
                 )
 
         # Validate limit price
-        if limit_price is not None and (limit_price <= 0 or limit_price >= 1):
-            raise ValueError(f"Limit price must be in (0, 1), got {limit_price}")
+        if limit_price is not None and not 0 <= limit_price <= 1:
+            raise ValueError(f"Limit price must be in [0, 1], got {limit_price}")
 
         order = Order(
             id=f"ord-{self._order_counter}",
@@ -950,24 +958,27 @@ class _EngineCore:
         When *market_id* is given, only orders for that market are considered.
         This prevents cross-market fills in event (multi-market) mode.
         """
-        still_pending: list[tuple[int, Order]] = []
+        ready: list[Order] = []
         for activate_at, order in self._pending_orders:
             if (
                 self._current_time >= activate_at
                 and order.status == OrderStatus.PENDING
                 and (market_id is None or order.market_id == market_id)
             ):
-                try:
-                    if order.order_type == OrderType.MARKET:
-                        self._fill_market_order(order)
-                    else:
-                        self._activate_limit_order(order)
-                except ValueError:
-                    # Position no longer sufficient (e.g. duplicate sell from latency)
-                    self._reject_order(order)
-            else:
-                still_pending.append((activate_at, order))
-        self._pending_orders = still_pending
+                ready.append(order)
+        # One at a time: a hook may submit, and its cancel_all must see the rest.
+        for order in ready:
+            if order.status != OrderStatus.PENDING:
+                continue
+            self._pending_orders = [p for p in self._pending_orders if p[1] is not order]
+            try:
+                if order.order_type == OrderType.MARKET:
+                    self._fill_market_order(order)
+                else:
+                    self._activate_limit_order(order)
+            except ValueError:
+                # Position no longer sufficient (e.g. duplicate sell from latency)
+                self._reject_order(order)
 
     def _drain_pending_before(self, event_t: int) -> None:
         """Activate pending orders scheduled strictly before ``event_t``.
@@ -987,7 +998,6 @@ class _EngineCore:
             return
 
         ready: list[tuple[int, Order]] = []
-        still: list[tuple[int, Order]] = []
         for activate_at, order in self._pending_orders:
             if (
                 order.status == OrderStatus.PENDING
@@ -996,8 +1006,6 @@ class _EngineCore:
                 and order.market_id in self._market_objs
             ):
                 ready.append((activate_at, order))
-            else:
-                still.append((activate_at, order))
 
         if not ready:
             return
@@ -1006,13 +1014,18 @@ class _EngineCore:
         # subsequent activations see them.
         ready.sort(key=lambda x: x[0])
 
+        # One at a time: a hook may submit, and its cancel_all must see the rest.
         for activate_at, order in ready:
+            if order.status != OrderStatus.PENDING:
+                continue
+            self._pending_orders = [p for p in self._pending_orders if p[1] is not order]
             market = self._market_objs[order.market_id]
-            self._current_time = activate_at
+            # An order from a hook of the last drain can be due before the last event.
+            self._current_time = max(self._current_time, activate_at)
             self._current_market = market
             self._current_book = self._books[order.market_id]
             if self._auto_fees:
-                self._fill_sim._fee_model = PolymarketFeeModel.for_category(market.category)
+                self._fill_sim._fee_model = self._market_fees(market)
             try:
                 if order.order_type == OrderType.MARKET:
                     self._fill_market_order(order)
@@ -1020,8 +1033,14 @@ class _EngineCore:
                     self._activate_limit_order(order)
             except ValueError:
                 self._reject_order(order)
+            # The market may have no later event to mark the new position at.
+            self._portfolio.mark_to_market(order.market_id, self._current_book)
 
-        self._pending_orders = still
+    def _market_fees(self, market: Market) -> FeeModel:
+        model = self._fee_models.get(market.id)
+        if model is None:
+            model = self._fee_models[market.id] = PolymarketFeeModel.for_market(market)
+        return model
 
     def _live_book(self, order: Order) -> OrderBook:
         """Most recent per-market book for pricing ``order``.
@@ -1037,6 +1056,10 @@ class _EngineCore:
 
     def _activate_limit_order(self, order: Order) -> None:
         """Activate a limit order: fill crossing portion as taker, rest as maker."""
+        if order.limit_price in (0.0, 1.0):
+            # The quote of an empty book side, not a price anyone can trade at.
+            self._reject_order(order)
+            return
         book = self._live_book(order)
         crossing_fill = self._fill_sim.try_fill_crossing_limit_order(
             order, book, self._current_time,
@@ -1200,9 +1223,12 @@ class _EngineCore:
             record = self._portfolio.settle_market(market, timestamp, series_id=series_id)
             if record is not None:
                 self._settlements.append(record)
-                self._n_settled += 1
-                if record.pnl > 0:
-                    self._n_wins += 1
+
+        made = self._portfolio.market_result(market.id)
+        if made is not None:
+            self._n_traded += 1
+            if made["pnl"] > made["fees"]:
+                self._n_wins += 1
 
         self._books.pop(market.id, None)
         # Surface running stats on the progress bar (once per finalized market).
@@ -1211,7 +1237,7 @@ class _EngineCore:
         self._reporter.set_stats(
             pnl=pnl,
             ret=(pnl / init if init else 0.0),
-            win_rate=(self._n_wins / self._n_settled if self._n_settled else None),
+            win_rate=(self._n_wins / self._n_traded if self._n_traded else None),
         )
 
     def _run_merged(
@@ -1246,7 +1272,7 @@ class _EngineCore:
             active[key] = market
 
             if self._auto_fees:
-                self._fill_sim._fee_model = PolymarketFeeModel.for_category(market.category)
+                self._fill_sim._fee_model = self._market_fees(market)
 
             seen = market.id in first_book_seen
             if self._process_event(event, book, market, seen):
@@ -1592,6 +1618,7 @@ class _EngineCore:
             portfolio=self._portfolio,
             orders=self._orders,
             settlements=self._settlements,
+            market_series=self._market_series,
             equity_curve=self._equity_curve,
             cash_rejected=self._cash_rejected,
             config=self._config,
@@ -2309,7 +2336,7 @@ class AsyncBacktestEngine(_EngineCore):
             active[key] = market
 
             if self._auto_fees:
-                self._fill_sim._fee_model = PolymarketFeeModel.for_category(market.category)
+                self._fill_sim._fee_model = self._market_fees(market)
 
             seen = market.id in first_book_seen
             if self._process_event(event, book, market, seen):
@@ -2594,7 +2621,7 @@ class AlphaBacktestEngine(BacktestEngine):
                 finalized.add(prev.id)
             active[key] = market
             if self._auto_fees:
-                self._fill._fee_model = PolymarketFeeModel.for_category(market.category)
+                self._fill._fee_model = self._market_fees(market)
             self._process_bar(market, bar, market.id in first_seen)
             first_seen.add(market.id)
             expired = [
@@ -2708,6 +2735,7 @@ class AlphaBacktestEngine(BacktestEngine):
             portfolio=self._portfolio,
             orders=self._orders,
             settlements=self._settlements,
+            market_series=self._market_series,
             equity_curve=self._equity_curve,
             cash_rejected=self._cash_rejected,
             config=self._config,

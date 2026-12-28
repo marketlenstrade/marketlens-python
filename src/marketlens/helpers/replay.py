@@ -84,9 +84,9 @@ class _BookBuilder:
         self._ask_levels: list[PriceLevel] = []
         self._ask_depth = 0.0
         self._best_bid: float = 0.0
-        self._best_ask: float = 0.0
-        self._spread: float = 0.0
-        self._midpoint: float = 0.0
+        self._best_ask: float = 1.0
+        self._spread: float = 1.0
+        self._midpoint: float = 0.5
 
     def snapshot(self, bids: list[PriceLevel], asks: list[PriceLevel], as_of: int) -> OrderBook:
         """Full reset from snapshot data."""
@@ -114,9 +114,6 @@ class _BookBuilder:
         ]
         self._ask_depth = round(sum(ask_data.values()), _SIZE_DP)
 
-        # Snapshot resets both tops; force spread/midpoint refresh.
-        self._best_bid = 0.0
-        self._best_ask = 0.0
         self._refresh_top()
 
         return self._make_book(as_of)
@@ -146,7 +143,7 @@ class _BookBuilder:
             delta_depth = self._apply(self._ask_prices, self._ask_levels, price, size)
             if delta_depth != 0.0:
                 self._ask_depth = round(self._ask_depth + delta_depth, _SIZE_DP)
-            new_best = self._ask_prices[0] if self._ask_prices else 0.0
+            new_best = self._ask_prices[0] if self._ask_prices else 1.0
             if new_best != self._best_ask:
                 self._best_ask = new_best
                 self._refresh_spread()
@@ -176,17 +173,14 @@ class _BookBuilder:
     def _refresh_top(self) -> None:
         """Recompute best_bid/best_ask + spread/midpoint after a snapshot."""
         self._best_bid = self._bid_prices[-1] if self._bid_prices else 0.0
-        self._best_ask = self._ask_prices[0] if self._ask_prices else 0.0
+        self._best_ask = self._ask_prices[0] if self._ask_prices else 1.0
         self._refresh_spread()
 
     def _refresh_spread(self) -> None:
+        # An empty side quotes the end of the price range (bid 0, ask 1).
         bb, ba = self._best_bid, self._best_ask
-        if bb > 0.0 and ba > 0.0:
-            self._spread = round(ba - bb, _PRICE_DP)
-            self._midpoint = round((bb + ba) / 2, _PRICE_DP)
-        else:
-            self._spread = 0.0
-            self._midpoint = 0.0
+        self._spread = round(ba - bb, _PRICE_DP)
+        self._midpoint = round((bb + ba) / 2, _PRICE_DP)
 
     def _make_book(self, as_of: int) -> OrderBook:
         # model_construct skips validation: this is the sole producer and the

@@ -63,11 +63,17 @@ class Market(BaseModel):
     # Short label of this market within its event, e.g. the candidate name.
     group_item_title: str | None = None
     # The span in which the market was live in our data (ms epoch): the
-    # first non-empty book (not before open_time) to the platform's
+    # first non-empty book (not before open_time, except on games) to the platform's
     # resolution or the last non-empty book; data_end is None while the
     # market is still open. Both None against servers that predate them.
     data_start: int | None = None
     data_end: int | None = None
+    # From here to data_end every book change is recorded; before it, or when
+    # None, the market holds periodic snapshots (None too from an older server).
+    deltas_start: int | None = None
+    # Taker fee rate: a taker pays shares * fee_rate * price * (1 - price).
+    # None when unknown or from a server that predates it.
+    fee_rate: float | None = None
     created_at: int
     updated_at: int
 

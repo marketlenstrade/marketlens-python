@@ -440,14 +440,14 @@ function renderPnLByMarket(runs) {
 
 function renderPnLDist(runs) {
     const el = document.getElementById('chart-pnl-dist');
-    if (!runs.length || runs.every(r => !r.settlements.length)) {
-        el.innerHTML = '<div class="no-data">No settlement data</div>';
+    if (!runs.length || runs.every(r => !r.pnl_by_market.length)) {
+        el.innerHTML = '<div class="no-data">No P&L data</div>';
         return;
     }
 
     let traces;
     if (runs.length === 1) {
-        const pnls = runs[0].settlements.map(s => s.net_pnl);
+        const pnls = runs[0].pnl_by_market.map(m => m.net_pnl);
         const pos = pnls.filter(p => p >= 0);
         const neg = pnls.filter(p => p < 0);
         traces = [];
@@ -463,7 +463,7 @@ function renderPnLDist(runs) {
         });
     } else {
         traces = runs.map(run => {
-            const pnls = run.settlements.map(s => s.net_pnl);
+            const pnls = run.pnl_by_market.map(m => m.net_pnl);
             const idx = DATA.runs.indexOf(run);
             return {
                 x: pnls, type: 'histogram', name: run.label, opacity: 0.65,
@@ -484,7 +484,7 @@ function renderPnLDist(runs) {
     };
 
     // Add ~10% padding to x-axis so bars don't touch edges
-    const allPnls = runs.flatMap(r => r.settlements.map(s => s.net_pnl));
+    const allPnls = runs.flatMap(r => r.pnl_by_market.map(m => m.net_pnl));
     if (allPnls.length) {
         const lo = Math.min(...allPnls);
         const hi = Math.max(...allPnls);

@@ -299,9 +299,8 @@ def _scan_books(
         market = markets.get(market_id)
         if not market or market.strike is None:
             continue
-        # Empty book → ``midpoint`` falls back to the 0.5 neutral prior,
-        # which would silently pollute the surface fit. Skip until both
-        # sides have at least one level.
+        # A one-sided midpoint is a bound, not a quote, and would pollute
+        # the surface fit. Skip until both sides have at least one level.
         if not book.bids or not book.asks:
             continue
         mp = book.midpoint

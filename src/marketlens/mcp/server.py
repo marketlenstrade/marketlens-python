@@ -617,7 +617,8 @@ def build_server() -> FastMCP:
         compare_backtests) and return its detail without re-running it: metrics,
         per-series PnL, a `trades` ledger of every fill (entries and exits), and
         a `settlements` ledger of positions held to resolution. A strategy that
-        sells before resolution shows its activity in `trades`, not `settlements`.
+        sells before resolution shows its exits in `trades`, not `settlements`;
+        the metrics and by_series count both.
         """
         from marketlens.backtest import BacktestResult
         from marketlens.mcp import _runner
@@ -712,7 +713,8 @@ ctx:
   books -> dict[market_id, OrderBook]   # all active books
   reference_price(market_id=None) -> float | None   # Binance spot, last finished minute; a signal, not the resolution oracle
 
-book: midpoint, best_bid, best_ask, spread, bid_levels, ask_levels (0 = that side empty),
+book: midpoint, best_bid, best_ask, spread, bid_levels, ask_levels (0 = that side empty,
+  read as best_bid 0 or best_ask 1),
   spread_bps(), microprice(), imbalance(levels=3), impact(side, size), slippage(side, size).
   Prices are floats in [0, 1]. Sizes are shares.
 
@@ -724,9 +726,9 @@ Rules:
   them with yes_position() / no_position().
 - Fills lag by latency_ms, so position() is unchanged in the on_book that placed the
   order; react in on_fill or guard on position().shares.
-- Unsold positions settle at resolution ($1 win / $0 lose). win_rate and holding metrics
-  are settlement-based, so a strategy that exits before resolution can show 0 there even
-  when total_pnl is positive; judge those on total_pnl / total_return.
+- Unsold positions settle at resolution ($1 win / $0 lose). win_rate, profit_factor and
+  expectancy are per traded market, net of fees, however the position ended.
+- Taker fills pay shares * rate * price * (1 - price) at the market's last rate; makers pay 0.
 
 Pass the code as strategy_code to run_backtest (target_id = a market UUID, series slug,
 condition id, or a list for a portfolio; after/before for series).

@@ -34,7 +34,7 @@ def _serialize_one(result: BacktestResult, label: str) -> dict:
         "trades": _serialize_trades(result._fills),
         "orders": _serialize_orders(result._orders),
         "settlements": _serialize_settlements(result._settlements),
-        "pnl_by_market": _aggregate_pnl_by_market(result._settlements, names),
+        "pnl_by_market": _pnl_by_market(result._markets, names),
         "order_stats": _compute_order_stats(result._orders, result._fills),
         "config": _serialize_config(result),
     }
@@ -173,27 +173,17 @@ def _serialize_settlements(settlements: list) -> list[dict]:
     ]
 
 
-def _aggregate_pnl_by_market(
-    settlements: list, names: dict[str, str] | None = None,
-) -> list[dict]:
-    names = names or {}
-    by_market: dict[str, dict] = defaultdict(
-        lambda: {"gross_pnl": 0.0, "fees": 0.0}
-    )
-    for s in settlements:
-        m = by_market[s.market_id]
-        m["gross_pnl"] += float(s.pnl)
-        m["fees"] += float(s.fees)
+def _pnl_by_market(markets: dict[str, dict], names: dict[str, str]) -> list[dict]:
     return sorted(
         [
             {
                 "market_id": mid,
                 "name": names.get(mid),
-                "net_pnl": v["gross_pnl"] - v["fees"],
-                "gross_pnl": v["gross_pnl"],
-                "fees": v["fees"],
+                "net_pnl": m["pnl"] - m["fees"],
+                "gross_pnl": m["pnl"],
+                "fees": m["fees"],
             }
-            for mid, v in by_market.items()
+            for mid, m in markets.items()
         ],
         key=lambda x: x["net_pnl"],
         reverse=True,

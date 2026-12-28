@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from marketlens.types.market import Market
 
 
 class FeeModel(ABC):
@@ -8,11 +13,30 @@ class FeeModel(ABC):
     def calculate(self, price: float, size: float, is_maker: bool) -> float: ...
 
 
-class PolymarketFeeModel(FeeModel):
-    """Polymarket fees: ``fee = shares * p * fee_rate * (p*(1-p))^exponent``.
+# What Polymarket charged takers per category, for a market the server reports
+# no ``fee_rate`` for: (first close date, rate). Nothing before the first date.
+_FINANCE = (("2026-03-30", 0.04), ("2026-11-21", 0.05))
+_GENERAL = (("2026-03-30", 0.05), ("2026-11-21", 0.01))
+_SPORTS = (("2026-03-30", 0.03), ("2026-07-10", 0.05))
+_RATES = {
+    "crypto": (("2026-03-30", 0.072), ("2026-05-07", 0.07), ("2026-11-21", 0.01)),
+    "sports": _SPORTS, "esports": _SPORTS,
+    "weather": _GENERAL, "culture": _GENERAL, "economy": _GENERAL,
+    "equities": _FINANCE, "commodities": _FINANCE, "indices": _FINANCE,
+    "politics": (("2026-03-30", 0.04), ("2026-11-21", 0.01)),
+}
+_OTHER = (("2026-03-30", 0.05),)
 
-    Taker only (maker = 0).  Use :meth:`crypto` / :meth:`sports` presets
-    or :meth:`for_category` to auto-detect from a market's category.
+
+def _iso(ms: int | None) -> str:
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).isoformat() if ms else "9999"
+
+
+class PolymarketFeeModel(FeeModel):
+    """Polymarket taker fee: ``shares * fee_rate * p * (1 - p)``. Makers pay nothing.
+
+    ``exponent=2`` is the curve crypto markets had until 2026-03-30:
+    ``shares * p * fee_rate * (p * (1 - p))^2``.
     """
 
     def __init__(self, fee_rate: float, exponent: int = 1) -> None:
@@ -20,38 +44,35 @@ class PolymarketFeeModel(FeeModel):
         self._exponent = exponent
 
     @classmethod
-    def crypto(cls) -> PolymarketFeeModel:
-        """Crypto markets: fee_rate=0.25, exponent=2. Max ~1.56% at p=0.50."""
-        return cls(0.25, exponent=2)
-
-    @classmethod
-    def sports(cls) -> PolymarketFeeModel:
-        """Sports markets (NCAAB, Serie A): fee_rate=0.0175, exponent=1. Max ~0.44% at p=0.50."""
-        return cls(0.0175, exponent=1)
-
-    _SPORTS_CATEGORIES = frozenset({
-        "sports", "football", "basketball", "baseball", "hockey",
-        "soccer", "tennis", "golf", "mma", "boxing", "cricket",
-        "rugby", "nfl", "nba", "mlb", "nhl", "ncaab",
-    })
-
-    @classmethod
-    def for_category(cls, category: str | None) -> FeeModel:
-        """Return the correct fee model for a Polymarket market category."""
-        if not category:
-            return ZeroFeeModel()
-        cat = category.lower()
-        if cat == "crypto":
-            return cls.crypto()
-        if cat in cls._SPORTS_CATEGORIES:
-            return cls.sports()
-        return ZeroFeeModel()
+    def for_market(cls, market: Market) -> PolymarketFeeModel:
+        """The last rate the market had: ``market.fee_rate``, else what its
+        category paid on its close date."""
+        if market.fee_rate is not None:
+            return cls(market.fee_rate)
+        category, close = (market.category or "").lower(), _iso(market.close_time)
+        length = market.close_time - market.open_time if market.open_time and market.close_time else None
+        if market.subtype == "up_or_down" and length is not None and length <= 3_600_000:
+            category = "crypto"  # gold, stocks and indices pay the crypto rate on these
+        if category == "crypto":
+            short = length is not None and length <= 900_000
+            if close < "2026-03-30":
+                # Longer crypto markets were free when created before 2026-03-06.
+                return cls(0.25, exponent=2) if short or _iso(market.open_time) >= "2026-03-06" else cls(0.0)
+            if short and market.underlying == "BTC" and close >= "2026-11-21":
+                return cls(0.05)
+        rate = 0.0
+        for since, value in _RATES.get(category, _OTHER):
+            if close >= since:
+                rate = value
+        return cls(rate)
 
     def calculate(self, price: float, size: float, is_maker: bool) -> float:
         if is_maker:
             return 0.0
-        fee_per_share = price * self._fee_rate * (price * (1.0 - price)) ** self._exponent
-        return fee_per_share * size
+        curve = price * (1.0 - price)
+        if self._exponent != 1:
+            curve = price * curve ** self._exponent
+        return size * self._fee_rate * curve
 
 
 class ZeroFeeModel(FeeModel):

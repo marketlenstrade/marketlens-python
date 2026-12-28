@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
-from marketlens.types._validators import none_to_half, none_to_zero
+from marketlens.types._validators import empty_side_quote, none_to_zero
 
 
 class PriceLevel(BaseModel):
@@ -26,17 +26,17 @@ class OrderBook(BaseModel):
     nearest: str | None = None
     bids: list[PriceLevel]
     asks: list[PriceLevel]
-    best_bid: float = 0.5
-    best_ask: float = 0.5
-    spread: float = 0.0
+    best_bid: float = 0.0
+    best_ask: float = 1.0
+    spread: float = 1.0
     midpoint: float = 0.5
     bid_depth: float = 0.0
     ask_depth: float = 0.0
     bid_levels: int
     ask_levels: int
 
-    _coerce_price = none_to_half("best_bid", "best_ask", "midpoint")
-    _coerce_size = none_to_zero("spread", "bid_depth", "ask_depth")
+    _coerce_price = empty_side_quote()
+    _coerce_size = none_to_zero("bid_depth", "ask_depth")
 
     def impact(self, side: str, size: float) -> float | None:
         """Volume-weighted average execution price for a hypothetical market order.
@@ -181,14 +181,14 @@ class BookMetrics(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     t: int
-    best_bid: float = 0.5
-    best_ask: float = 0.5
-    spread: float = 0.0
+    best_bid: float = 0.0
+    best_ask: float = 1.0
+    spread: float = 1.0
     midpoint: float = 0.5
     bid_depth: float = 0.0
     ask_depth: float = 0.0
     bid_levels: int
     ask_levels: int
 
-    _coerce_price = none_to_half("best_bid", "best_ask", "midpoint")
-    _coerce_size = none_to_zero("spread", "bid_depth", "ask_depth")
+    _coerce_price = empty_side_quote()
+    _coerce_size = none_to_zero("bid_depth", "ask_depth")

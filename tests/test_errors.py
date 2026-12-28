@@ -234,3 +234,16 @@ class TestStreamingDownloadRetry:
             )
         assert route.call_count == 1 + client._http.max_retries
         assert sleeps and all(s >= 7 for s in sleeps)  # Retry-After honored
+
+
+def test_ignored_filter_is_logged_once(mock_api, client, caplog):
+    text = "Unknown query parameter 'series' (use 'series_id') was ignored"
+    mock_api.get("/markets").mock(return_value=httpx.Response(
+        200, json={"data": [], "meta": {"cursor": None, "has_more": False}, "warning": text},
+        headers={"X-Marketlens-Warning": text},
+    ))
+    for _ in range(2):
+        assert client.markets.list(series="nba-2026").to_list() == []
+    assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records if text in r.getMessage()] == [
+        ("marketlens", "WARNING", text)
+    ]

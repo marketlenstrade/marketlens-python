@@ -29,6 +29,7 @@ class _MutablePosition:
         self.unrealized_pnl = 0.0
         self.realized_pnl = 0.0
         self.total_fees = 0.0
+        self.bought = 0.0  # cash ever put in, never reduced by exits
 
     def add_shares(
         self,
@@ -42,6 +43,7 @@ class _MutablePosition:
 
         total_cost = self.avg_entry_price * self.shares + price * size
         self.shares += size
+        self.bought += price * size
         self.avg_entry_price = total_cost / self.shares
         self.cost_basis = self.avg_entry_price * self.shares
         self.total_fees += fee
@@ -155,10 +157,11 @@ class _MarketMutablePosition:
         return self._yes_position.settle(yes_price) + self._no_position.settle(no_price)
 
     def mark_to_market(self, book: OrderBook) -> None:
-        yes_price = book.best_bid if book.bid_levels else self._yes_position.avg_entry_price
-        no_price = (1.0 - book.best_ask) if book.ask_levels else self._no_position.avg_entry_price
-        self._yes_position.mark_to_market(yes_price)
-        self._no_position.mark_to_market(no_price)
+        """Mark each leg at what it sells for now. A book with no orders at all
+        says nothing about the price, so the last mark stands."""
+        if book.bid_levels or book.ask_levels:
+            self._yes_position.mark_to_market(book.best_bid)
+            self._no_position.mark_to_market(1.0 - book.best_ask)
 
     def mark_to_mid(self, mid: float) -> None:
         """Mark both legs to a single midpoint: YES at ``mid``, NO at ``1 - mid``.
@@ -235,6 +238,22 @@ class Portfolio:
 
     def no_position(self, market_id: str) -> Position:
         return self._get_or_create(market_id).no_position
+
+    def market_result(self, market_id: str) -> dict[str, float] | None:
+        """What one market made: P&L before fees (exits, merges, settlement and
+        the mark of anything still held), its fees, and the cash put into it.
+        None when nothing was ever bought. ``pnl - fees`` over all markets adds
+        up to the change in equity."""
+        pos = self._get_or_create(market_id)
+        cost = pos._yes_position.bought + pos._no_position.bought
+        if cost <= 0.0:
+            return None
+        snap = pos.snapshot()
+        return {"pnl": snap.realized_pnl + snap.unrealized_pnl, "fees": snap.total_fees, "cost": cost}
+
+    def market_results(self) -> dict[str, dict[str, float]]:
+        results = {mid: self.market_result(mid) for mid in self._positions}
+        return {mid: r for mid, r in results.items() if r is not None}
 
     def positions(self) -> list[Position]:
         return [pos.snapshot() for pos in self._positions.values()]

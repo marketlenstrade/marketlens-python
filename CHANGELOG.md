@@ -2,6 +2,19 @@
 
 All notable changes to the `marketlens` Python SDK, version by version.
 
+## [1.8.17] 2026-12-28
+
+* Backtest fees are the ones Polymarket charges: a taker pays `shares * rate * price * (1 - price)`, at the last rate the market had, for all its fills. Before, every crypto market used the curve that ended on 2026-03-30, sports used an old rate, and weather, esports, politics, economics and the rest paid nothing. `market.fee_rate` carries the rate when the server knows it, otherwise the category's published rate for the close date applies. Fees a trading app adds on top (builder fees) are not included. `total_fees` and `total_pnl` change for almost every strategy that takes liquidity. `PolymarketFeeModel.for_market(market)` replaces the `crypto()`, `sports()` and `for_category()` constructors.
+* An empty book side reads the same everywhere: no bids is a `best_bid` of 0, no asks a `best_ask` of 1, and `midpoint` and `spread` follow from those two. `orderbook.get()` and `metrics()` used to read a missing side as 0.5, and `walk()` and backtests as 0, so the buckets of one weather day added up to 4.5 instead of 1. A check like `if book.best_ask:` therefore no longer detects an empty side: use `book.ask_levels` and `book.bid_levels`. An order with a limit price of exactly 0 or 1 is rejected through `on_reject` instead of raising; a price outside that range still raises.
+* `win_rate`, `profit_factor`, `expectancy`, `avg_win`, `avg_loss`, `payoff_ratio`, `sharpe_ratio`, `sortino_ratio`, `avg_holding_ms`, `by_series()` and the dashboard's P&L by market count every traded market, however its position ended. They used to count settlements only, so a strategy that sold before the end showed zeros and a partial exit lost its realized P&L. The parts now add up to `total_pnl`. `settlements_df()` still lists the markets held to resolution.
+* `max_drawdown` is the largest fall from a peak as a share of that peak, so it cannot exceed 100%. It was divided by the initial cash.
+* A position whose side of the book has no buyers is marked at 0 in the equity curve, not at its entry price. A position bought after its market's last event is marked at that market's last book, also not at its entry price.
+* A replay runs to the market's close or to the time Polymarket resolved it, whichever is first. It used to stop at the last order book snapshot, which can come more than a minute earlier, so the last trades of a short market were dropped. Where the resolution time is not recorded, it still stops at that snapshot.
+* An order placed in `on_fill` or `on_reject` is no longer lost. With a latency (50 ms by default) it was dropped when the hook ran for an order that had just become active, so a strategy that sold in `on_fill` often kept its position until settlement. It becomes active at the next event after its latency, at the book of that moment. An order cancelled in a hook no longer fills. Results change for strategies that trade from these two hooks.
+* A `fee_model` set on `BacktestConfig` is used instead of being replaced by the Polymarket fees.
+* `market.deltas_start` is the time from which every book change is recorded. Games can hold snapshots from before kickoff: `market.data_start` says since when, and `orderbook.get(at=...)` and `orderbook.history(after=..., before=...)` read them. A backtest of a game still starts at kickoff.
+* A filter the API does not know is no longer ignored silently: the SDK logs the server's warning once, naming the filter and the ones the endpoint takes. Accounts created from January 15, 2027 get an `InvalidParameterError` instead.
+
 ## [1.8.16] 2026-12-28
 
 * The MCP server instructions and both agent skills tell the agent to choose the period the question needs, and to say which dates an answer covers and where the rest is when a free key limited it. No other code changes.

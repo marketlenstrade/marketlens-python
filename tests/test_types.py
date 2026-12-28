@@ -13,6 +13,7 @@ from marketlens import (
     DeltaEvent,
     TradeEvent,
 )
+from marketlens.helpers.replay import _BookBuilder
 from conftest import (
     SAMPLE_MARKET,
     SAMPLE_EVENT,
@@ -30,6 +31,12 @@ class TestTypesParsing:
         assert m.id == "abc-123"
         assert m.outcomes[0].last_price == pytest.approx(0.65)
         assert m.status == "active"
+
+    def test_market_coverage_fields(self):
+        m = Market.model_validate({**SAMPLE_MARKET, "data_start": 5, "deltas_start": 7, "fee_rate": "0.05"})
+        assert (m.data_start, m.deltas_start, m.fee_rate) == (5, 7, 0.05)
+        old = Market.model_validate(SAMPLE_MARKET)
+        assert old.deltas_start is None and old.fee_rate is None
 
     def test_event(self):
         e = Event.model_validate(SAMPLE_EVENT)
@@ -114,8 +121,8 @@ class TestNoneDefaults:
         assert t.fee_rate_bps == 0.0
 
     def test_orderbook_empty_side_metrics_default(self):
-        """Price-like fields fall back to the 0.5 neutral prior; size-like
-        fields fall back to 0.0."""
+        """An empty side reads as the end of the price range (bid 0, ask 1),
+        midpoint and spread follow, and the replay gives the same book."""
         raw = dict(SAMPLE_ORDERBOOK)
         raw["bids"] = []
         raw["best_bid"] = None
@@ -124,10 +131,19 @@ class TestNoneDefaults:
         raw["bid_depth"] = None
         raw["bid_levels"] = 0
         ob = OrderBook.model_validate(raw)
-        assert ob.best_bid == 0.5
-        assert ob.midpoint == 0.5
-        assert ob.spread == 0.0
+        assert (ob.best_bid, ob.best_ask, ob.spread, ob.midpoint) == (0.0, 0.67, 0.67, 0.335)
         assert ob.bid_depth == 0.0
+        levels = {"BUY": [PriceLevel(price=0.65, size=5)], "SELL": [PriceLevel(price=0.67, size=5)]}
+        for bids, asks, quote in (
+            ([], levels["SELL"], (0.0, 0.67, 0.67, 0.335)),
+            (levels["BUY"], [], (0.65, 1.0, 0.35, 0.825)),
+            ([], [], (0.0, 1.0, 1.0, 0.5)),
+        ):
+            book = _BookBuilder("m", "polymarket").snapshot(bids, asks, as_of=1)
+            assert (book.best_bid, book.best_ask, book.spread, book.midpoint) == quote
+            api = {**SAMPLE_ORDERBOOK, "best_bid": 0.65 if bids else None,
+                   "best_ask": 0.67 if asks else None, "spread": None, "midpoint": None}
+            assert OrderBook.model_validate(api).midpoint == quote[3]
 
 
 class TestOrderBookHelpers:

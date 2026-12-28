@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import time
 from datetime import datetime
 from enum import Enum
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,7 @@ from marketlens.exceptions import (
 )
 
 
+_log = logging.getLogger("marketlens")
 _EXPORT_NOT_READY_RE = re.compile(r"status=([^)]+)\)(?::\s*(.+))?")
 
 
@@ -136,9 +139,17 @@ def _prepare_params(params: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+@lru_cache(maxsize=128)
+def _warn_once(message: str) -> None:
+    """The server ignored a filter it does not know; say so once per process."""
+    _log.warning(message)
+
+
 def _raise_for_error(response: httpx.Response) -> None:
     """Parse API error JSON and raise the appropriate exception."""
     if response.status_code < 400:
+        if warning := response.headers.get("X-Marketlens-Warning"):
+            _warn_once(warning)
         return
 
     error: dict = {}

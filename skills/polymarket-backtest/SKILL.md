@@ -144,12 +144,12 @@ Hooks, override any subset:
 Things that trip people up:
 
 - Several markets can be live at once (every weather bucket, every game of an evening). Keep state per market, keyed by `market.id` as above; state reset in `on_market_start` is wiped whenever any market starts.
-- An empty side has no real price. Check `book.bid_levels and book.ask_levels` before trusting `best_bid`, `best_ask` or `midpoint`. Weather buckets far from the forecast often have one empty side for hours, so compare the buckets that do have two sides instead of waiting for all of them.
+- An empty side reads as the end of the price range: no bids is a `best_bid` of 0, no asks a `best_ask` of 1, and `midpoint` follows. Check `book.bid_levels and book.ask_levels` when the strategy needs a real quote on both sides. Weather buckets far from the forecast often have one empty side for hours, so compare the buckets that do have two sides instead of waiting for all of them.
 - Fills arrive `latency_ms` later (default 50), so `ctx.position()` is unchanged inside the hook that placed the order. React in `on_fill`, or track what you sent.
 - YES is the market's first outcome, `market.outcomes[0].name` (Yes, Up, or the first named team), and every book price is its price. NO is the other outcome at 1 minus that. Print the name before reasoning about which team or direction a position holds.
 - Positions are long only. `sell_yes` reduces a YES position; to bet against YES, `buy_no`. Holding YES and NO together merges back to $1 cash per pair.
 - Whatever is still held at the end settles at $1 or $0 on the real outcome.
-- Sports markets usually have `data_start` at the scheduled start, so a game replays in-play trading.
+- A game's `open_time` is its kickoff and a backtest starts there, so it replays in-play trading. `data_start` can be earlier: read the books before kickoff with `client.orderbook.get(id, at=...)` or `client.orderbook.history(id, after=market.data_start, before=market.open_time)`.
 - Some quieter markets are recorded as a book snapshot every minute or slower rather than every update (`market.collection_tier == "polled"`). They replay, and cost few rows, but fills are coarser; say so when reporting.
 
 ## 5. Run short, then widen
@@ -190,7 +190,7 @@ result = client.backtest(FadeExtremes(), [g.id for g in games],
 
 To widen to every game in a window, pass the league slug: `client.backtest(FadeExtremes(), "nba-2026", subtype="moneyline", after=..., before=..., initial_cash=10_000, data_dir="data/nba")`.
 
-Useful options, all keyword: `fees="polymarket"` (default: taker fees on Crypto and Sports category markets, zero on every other category, so mention that when reporting a weather or esports result; `None` for zero everywhere), `latency_ms=50`, `slippage_bps=0`, `limit_fill_rate=0.1` (the share of each crossing trade a resting limit order gets), `queue_position=False` (set `True` to fill a limit only after the size queued ahead of it trades; needs the full history), `progress=False` to silence the progress bars.
+Useful options, all keyword: `fees="polymarket"` (default: a taker pays `shares * rate * price * (1 - price)` at the last rate the market had, a maker nothing, builder fees not included; `None` for zero everywhere), `latency_ms=50`, `slippage_bps=0`, `limit_fill_rate=0.1` (the share of each crossing trade a resting limit order gets), `queue_position=False` (set `True` to fill a limit only after the size queued ahead of it trades; needs the full history), `progress=False` to silence the progress bars.
 
 A run that streams (no `data_dir`) and ends mid-way on the allowance raises `FreeAllowanceExhaustedError`; with `data_dir` the files that fit are kept and `IncompleteExportError` reports `rows_needed`.
 
@@ -209,7 +209,7 @@ Also `result.total_pnl`, `total_return`, `win_rate`, `sharpe_ratio`, `max_drawdo
 
 Before reporting numbers to the user, check three things: `total_trades` is above zero (if not, the entry condition never fired or orders were rejected for cash), `result.skipped` is empty or explained, and the sample is large enough to mean something. Two markets prove the code runs; they say nothing about an edge. Tell the user how many markets the result covers and what widening would cost.
 
-`win_rate` counts positions held to resolution. A strategy that exits before the end can show 0 there with a positive `total_pnl`; judge it on `total_pnl` and `total_return`.
+`win_rate`, `profit_factor` and `expectancy` count traded markets, net of fees, whether the position was sold or held to resolution. `settlements_df()` lists only what was held to resolution; exits are in `trades_df()`.
 
 ## 7. Many markets: the alpha engine
 

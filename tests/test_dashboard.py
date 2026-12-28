@@ -167,7 +167,7 @@ class TestSerialize:
         data = serialize_results([result])
         pnl_markets = data["runs"][0]["pnl_by_market"]
         assert len(pnl_markets) == 3
-        assert all("market_id" in m and "net_pnl" in m for m in pnl_markets)
+        assert all(m["fees"] > 0 and m["net_pnl"] == m["gross_pnl"] - m["fees"] for m in pnl_markets)
 
     def test_order_stats(self):
         result = _make_result(n_markets=2)

@@ -41,6 +41,7 @@ _RESOLUTION_MS = {
 
 _PRICE_DP = 4
 _SHARE_DP = 4
+_FEE_DP = 5
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,7 @@ class BarFillModel:
         return Fill(
             order_id=order_id, market_id=market_id, side=side,
             price=round(price, _PRICE_DP), size=round(size, _SHARE_DP),
-            fee=round(fee, _SHARE_DP), timestamp=timestamp, is_maker=False,
+            fee=round(fee, _FEE_DP), timestamp=timestamp, is_maker=False,
         )
 
 

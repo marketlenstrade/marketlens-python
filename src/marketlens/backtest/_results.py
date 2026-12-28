@@ -36,6 +36,23 @@ if TYPE_CHECKING:
 _FORMAT_VERSION = 2
 
 
+def _win_loss_stats(nets: list[float]) -> dict[str, float]:
+    """Win and loss statistics over net P&L per traded market."""
+    wins = [n for n in nets if n > 0]
+    losses = [n for n in nets if n < 0]
+    avg_win = sum(wins) / len(wins) if wins else 0.0
+    avg_loss = sum(losses) / len(losses) if losses else 0.0
+    no_loss = float("inf") if wins else 0.0
+    return {
+        "win_rate": len(wins) / len(nets) if nets else 0.0,
+        "profit_factor": sum(wins) / abs(sum(losses)) if losses else no_loss,
+        "expectancy": sum(nets) / len(nets) if nets else 0.0,
+        "avg_win": avg_win,
+        "avg_loss": avg_loss,
+        "payoff_ratio": avg_win / abs(avg_loss) if losses else no_loss,
+    }
+
+
 class BacktestResult:
     def __init__(
         self,
@@ -51,6 +68,7 @@ class BacktestResult:
         periods_per_year: float | None = None,
         skipped: list | None = None,
         coverage: dict | None = None,
+        market_series: dict[str, str] | None = None,
     ) -> None:
         self._portfolio = portfolio
         self._orders = orders
@@ -70,6 +88,14 @@ class BacktestResult:
         self.markets_skipped = len(self.skipped)
         self.coverage: dict[str, dict] = dict(coverage) if coverage else {}
 
+        # One entry per traded market, however its position ended: sold, merged,
+        # settled or still open. Every per-market statistic reads these, and
+        # their pnl - fees adds up to total_pnl.
+        self._markets: dict[str, dict] = {
+            mid: {"series_id": (market_series or {}).get(mid), **made}
+            for mid, made in portfolio.market_results().items()
+        }
+
         initial = portfolio.initial_cash
         final_equity = portfolio.equity
 
@@ -85,28 +111,13 @@ class BacktestResult:
             portfolio.total_fees / total_volume * 10_000 if total_volume > 0 else 0.0
         )
 
-        # Win rate & profit factor (net of fees)
-        net_pnls = [(s, s.pnl - s.fees) for s in settlements]
-        wins = [n for _, n in net_pnls if n > 0]
-        losses = [n for _, n in net_pnls if n < 0]
-        self.win_rate = len(wins) / len(net_pnls) if net_pnls else 0.0
+        # Win rate, profit factor, expectancy, average win and loss, payoff ratio
+        nets = [m["pnl"] - m["fees"] for m in self._markets.values()]
+        for name, value in _win_loss_stats(nets).items():
+            setattr(self, name, value)
 
-        gross_profit = sum(wins)
-        gross_loss = abs(sum(losses))
-        if gross_loss > 0:
-            self.profit_factor = gross_profit / gross_loss
-        elif gross_profit > 0:
-            self.profit_factor = float("inf")
-        else:
-            self.profit_factor = 0.0
-
-        # Per-settlement returns (shared by Sharpe & Sortino)
-        returns: list[float] = []
-        if len(settlements) >= 2:
-            for s in settlements:
-                cb = s.avg_entry_price * s.shares
-                if cb > 0:
-                    returns.append((s.pnl - s.fees) / cb)
+        # Per-market returns on the cash put in (shared by Sharpe & Sortino)
+        returns = [(m["pnl"] - m["fees"]) / m["cost"] for m in self._markets.values()]
 
         # Sharpe ratio
         self.sharpe_ratio: float | None = None
@@ -130,7 +141,7 @@ class BacktestResult:
 
         # Max drawdown & max drawdown duration
         if equity_curve:
-            peak = float(equity_curve[0]["equity"])
+            peak = initial
             max_dd = 0.0
             dd_start: int | None = None
             max_dur = 0
@@ -146,14 +157,14 @@ class BacktestResult:
                 else:
                     if dd_start is None:
                         dd_start = point["t"]
-                    dd = peak - eq
+                    dd = (peak - eq) / peak
                     if dd > max_dd:
                         max_dd = dd
             if dd_start is not None:
                 dur = equity_curve[-1]["t"] - dd_start
                 if dur > max_dur:
                     max_dur = dur
-            self.max_drawdown = max_dd / initial if initial else 0.0
+            self.max_drawdown = max_dd
             self.max_drawdown_duration: int = max_dur
         else:
             self.max_drawdown = 0.0
@@ -168,37 +179,18 @@ class BacktestResult:
         else:
             self.avg_entry_price = 0.0
 
-        # Expectancy
-        if net_pnls:
-            total_net = sum(n for _, n in net_pnls)
-            self.expectancy = total_net / len(net_pnls)
-        else:
-            self.expectancy = 0.0
-
-        # Average win / average loss / payoff ratio
-        self.avg_win = sum(wins) / len(wins) if wins else 0.0
-        self.avg_loss = sum(losses) / len(losses) if losses else 0.0
-        if losses:
-            self.payoff_ratio = (
-                abs(self.avg_win) / abs(self.avg_loss) if wins else 0.0
-            )
-        else:
-            self.payoff_ratio = float("inf") if wins else 0.0
-
-        # Avg holding period (ms)
-        if settlements:
-            fill_first: dict[str, int] = {}
-            for f in self._fills:
-                if f.market_id not in fill_first or f.timestamp < fill_first[f.market_id]:
-                    fill_first[f.market_id] = f.timestamp
-            durations: list[int] = []
-            for s in settlements:
-                entry_t = fill_first.get(s.market_id)
-                if entry_t is not None:
-                    durations.append(s.resolved_at - entry_t)
-            self.avg_holding_ms = sum(durations) // len(durations) if durations else 0
-        else:
-            self.avg_holding_ms = 0
+        # Avg holding period (ms): first fill to settlement, to the end of the run
+        # if still held, or to the last fill if the position was closed.
+        first: dict[str, int] = {}
+        last: dict[str, int] = {}
+        for f in self._fills:
+            first[f.market_id] = min(f.timestamp, first.get(f.market_id, f.timestamp))
+            last[f.market_id] = max(f.timestamp, last.get(f.market_id, f.timestamp))
+        if equity_curve:
+            last.update((p.market_id, equity_curve[-1]["t"]) for p in portfolio.positions() if p.cost_basis > 0)
+        last.update((s.market_id, s.resolved_at) for s in settlements)
+        durations = [last[mid] - t for mid, t in first.items()]
+        self.avg_holding_ms = sum(durations) // len(durations) if durations else 0
 
         # Capital utilization
         if equity_curve and initial > 0:
@@ -216,7 +208,7 @@ class BacktestResult:
             self.turnover = 0.0
 
         # Time-series risk (alpha mode): annualized Sharpe/Sortino/volatility from
-        # the dense per-bar equity curve, replacing the per-settlement Sharpe and
+        # the dense per-bar equity curve, replacing the per-market Sharpe and
         # Sortino above (which suit the irregular tick curve). ``None`` for tick.
         self.volatility: float | None = None
         if periods_per_year is not None and equity_curve:
@@ -364,53 +356,19 @@ class BacktestResult:
 
     def by_series(self) -> dict[str | None, dict]:
         """Per-series breakdown of backtest results."""
-        from collections import defaultdict
-
-        groups: dict[str | None, list[SettlementRecord]] = defaultdict(list)
-        for s in self._settlements:
-            groups[s.series_id].append(s)
+        groups: dict[str | None, dict[str, dict]] = {}
+        for mid, m in self._markets.items():
+            groups.setdefault(m["series_id"], {})[mid] = m
 
         result: dict[str | None, dict] = {}
-        for sid, settlements in groups.items():
-            net_pnls = [s.pnl - s.fees for s in settlements]
-            total_pnl = sum(net_pnls)
-            total_fees = sum(s.fees for s in settlements)
-            wins = [n for n in net_pnls if n > 0]
-            losses = [n for n in net_pnls if n < 0]
-            win_rate = len(wins) / len(net_pnls) if net_pnls else 0.0
-            gross_profit = sum(wins)
-            gross_loss = abs(sum(losses))
-            if gross_loss > 0:
-                profit_factor = gross_profit / gross_loss
-            elif gross_profit > 0:
-                profit_factor = float("inf")
-            else:
-                profit_factor = 0.0
-
-            market_ids = {s.market_id for s in settlements}
-            total_trades = len([
-                f for f in self._fills if f.market_id in market_ids
-            ])
-
-            expectancy = total_pnl / len(net_pnls) if net_pnls else 0.0
-            avg_win = sum(wins) / len(wins) if wins else 0.0
-            avg_loss = sum(losses) / len(losses) if losses else 0.0
-            if losses:
-                payoff_ratio = abs(avg_win) / abs(avg_loss) if wins else 0.0
-            else:
-                payoff_ratio = float("inf") if wins else 0.0
-
+        for sid, markets in groups.items():
+            nets = [m["pnl"] - m["fees"] for m in markets.values()]
             result[sid] = {
-                "total_pnl": total_pnl,
-                "total_fees": total_fees,
-                "win_rate": win_rate,
-                "profit_factor": profit_factor,
-                "expectancy": expectancy,
-                "avg_win": avg_win,
-                "avg_loss": avg_loss,
-                "payoff_ratio": payoff_ratio,
-                "markets_traded": len(market_ids),
-                "total_trades": total_trades,
+                "total_pnl": sum(nets),
+                "total_fees": sum(m["fees"] for m in markets.values()),
+                **_win_loss_stats(nets),
+                "markets_traded": len(markets),
+                "total_trades": sum(f.market_id in markets for f in self._fills),
             }
         return result
 
@@ -470,6 +428,7 @@ class BacktestResult:
             "cash_rejected": self.cash_rejected,
             "initial_cash": self.initial_cash,
             "market_names": self.market_names,
+            "markets": self._markets,
             "skipped": [sk.model_dump() for sk in self.skipped],
             "coverage": self.coverage,
         }
@@ -513,6 +472,12 @@ class BacktestResult:
         obj._orders, obj._fills = _read_orders_and_fills(src)
         obj._settlements = _read_settlements(src)
         obj._equity_curve = _read_equity(src)
+        # Runs saved before 1.8.17 hold per-market P&L in their settlements only.
+        obj._markets = manifest.get("markets") or {
+            s.market_id: {"series_id": s.series_id, "pnl": s.pnl, "fees": s.fees,
+                          "cost": s.avg_entry_price * s.shares}
+            for s in obj._settlements
+        }
 
         # Defaults so runs saved before these fields existed still expose them.
         obj.volatility = None

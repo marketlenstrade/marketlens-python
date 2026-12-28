@@ -22,6 +22,15 @@ def _make_trade(t, trade_id, price, size, side):
 
 
 class TestOrderBookReplay:
+    def test_side_emptied_by_a_delta(self):
+        events = [
+            _make_snapshot(1000, [(0.65, 200.0)], [(0.67, 100.0)]),
+            _make_delta(1100, 0.67, 0.0, "SELL"),
+            _make_delta(1200, 0.65, 0.0, "BUY"),
+        ]
+        books = [b for _, b in OrderBookReplay(iter(events), market_id="m", platform="polymarket")]
+        assert [(b.best_bid, b.best_ask, b.midpoint) for b in books[1:]] == [(0.65, 1.0, 0.825), (0.0, 1.0, 0.5)]
+
     def test_snapshot_only(self):
         events = [
             _make_snapshot(1000, [(0.65, 200.0)], [(0.67, 100.0)]),

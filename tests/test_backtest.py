@@ -1,11 +1,13 @@
 import json
+from datetime import datetime
 
 import httpx
 import pytest
 from decimal import Decimal
 
 from conftest import BASE_URL, SAMPLE_MARKET, SAMPLE_SERIES
-from marketlens import MarketLens, PriceLevel, SnapshotEvent, DeltaEvent, TradeEvent
+from marketlens import Market, MarketLens, PriceLevel, SnapshotEvent, DeltaEvent, TradeEvent
+from marketlens.backtest._portfolio import Portfolio
 from marketlens.backtest import (
     BacktestConfig,
     BacktestEngine,
@@ -79,43 +81,64 @@ SNAPSHOT_2 = {
 # ── Fee Model Tests ──────────────────────────────────────────────
 
 class TestFeeModels:
-    def test_crypto_fee_at_midpoint(self):
-        fm = PolymarketFeeModel.crypto()
-        # fee = 100 * 0.50 * 0.25 * (0.50 * 0.50)^2 = 100 * 0.0078125 = 0.78125
-        fee = fm.calculate(0.5000, 100, is_maker=False)
-        assert fee == pytest.approx(0.78125)
+    @pytest.mark.parametrize("rate,price,fee", [
+        (0.05, 0.50, 1.25), (0.05, 0.30, 1.05), (0.05, 0.70, 1.05), (0.05, 0.10, 0.45),
+        (0.01, 0.50, 0.25), (0.01, 0.90, 0.09),
+    ])
+    def test_published_fee_table(self, rate, price, fee):
+        """100 shares, docs.polymarket.com/trading/fees."""
+        assert PolymarketFeeModel(rate).calculate(price, 100, is_maker=False) == pytest.approx(fee, abs=0.005)
 
-    def test_crypto_fee_at_extreme(self):
-        fm = PolymarketFeeModel.crypto()
-        # fee = 100 * 0.99 * 0.25 * (0.99 * 0.01)^2 = 100 * 0.99 * 0.25 * 0.000098 ≈ 0.002426
-        fee = fm.calculate(0.9900, 100, is_maker=False)
-        assert fee == pytest.approx(0.002426, abs=1e-5)
-
-    def test_sports_fee_at_midpoint(self):
-        fm = PolymarketFeeModel.sports()
-        # fee = 100 * 0.50 * 0.0175 * (0.50 * 0.50)^1 = 100 * 0.0021875 = 0.21875
-        fee = fm.calculate(0.5000, 100, is_maker=False)
-        assert fee == pytest.approx(0.21875)
+    @pytest.mark.parametrize("price,fee", [(0.10, 0.02), (0.50, 0.78), (0.60, 0.86), (0.90, 0.18)])
+    def test_published_fee_table_before_2026_03_30(self, price, fee):
+        assert PolymarketFeeModel(0.25, exponent=2).calculate(price, 100, is_maker=False) == pytest.approx(fee, abs=0.005)
 
     def test_polymarket_maker_zero(self):
-        fm = PolymarketFeeModel.crypto()
-        fee = fm.calculate(0.5000, 100, is_maker=True)
-        assert fee == 0
+        assert PolymarketFeeModel(0.05).calculate(0.5, 100, is_maker=True) == 0
 
-    def test_for_category_crypto(self):
-        fm = PolymarketFeeModel.for_category("Crypto")
-        fee = fm.calculate(0.5000, 100, is_maker=False)
-        assert fee == pytest.approx(0.78125)
-
-    def test_for_category_other_returns_zero(self):
-        fm = PolymarketFeeModel.for_category("Weather")
-        fee = fm.calculate(0.5000, 100, is_maker=False)
-        assert fee == 0
-
-    def test_for_category_none_returns_zero(self):
-        fm = PolymarketFeeModel.for_category(None)
-        fee = fm.calculate(0.5000, 100, is_maker=False)
-        assert fee == 0
+    @pytest.mark.parametrize("category,day,minutes,underlying,at_half", [
+        # Both sides of each date a rate changed.
+        ("Sports", "2026-07-09", 120, None, 0.75),
+        ("Sports", "2026-07-10", 120, None, 1.25),
+        ("Weather", "2026-11-20", 1440, None, 1.25),
+        ("Weather", "2026-11-21", 1440, None, 0.25),
+        ("Crypto", "2026-11-20", 60, "BTC", 1.75),
+        ("Crypto", "2026-11-21", 60, "BTC", 0.25),
+        ("Equities", "2026-03-29", 1440, None, 0.0),
+        ("Equities", "2026-11-20", 1440, None, 1.0),
+        ("Equities", "2026-11-21", 1440, None, 1.25),
+        ("Politics", "2026-11-20", 1440, None, 1.0),
+        ("Politics", "2026-11-21", 1440, None, 0.25),
+        ("Crypto", "2026-03-04", 5, "BTC", 0.78125),    # the older curve
+        ("Crypto", "2026-03-04", 60, "BTC", 0.0),       # hourly was free until 03-06
+        ("Crypto", "2026-04-15", 5, "ETH", 1.80),
+        ("Crypto", "2026-08-15", 1440, "BTC", 1.75),
+        ("Crypto", "2026-12-15", 5, "BTC", 1.25),
+        ("Crypto", "2026-12-15", 15, "BTC", 1.25),
+        ("Crypto", "2026-12-15", 60, "BTC", 0.25),
+        ("Crypto", "2026-12-15", 5, "ETH", 0.25),
+        ("Sports", "2026-05-15", 120, None, 0.75),
+        ("Esports", "2026-12-15", 120, None, 1.25),
+        ("Weather", "2026-03-15", 1440, None, 0.0),
+        ("Weather", "2026-09-15", 1440, None, 1.25),
+        ("Weather", "2026-12-15", 1440, None, 0.25),
+        (None, "2026-12-15", 1440, None, 1.25),
+    ])
+    def test_rate_without_a_server_value(self, category, day, minutes, underlying, at_half):
+        t = int(datetime.fromisoformat(day + "T12:00:00+00:00").timestamp() * 1000)
+        raw = {"category": category, "open_time": t - minutes * 60_000, "close_time": t, "underlying": underlying}
+        fees = PolymarketFeeModel.for_market(Market.model_validate(_market_with(raw)))
+        assert fees.calculate(0.5, 100, is_maker=False) == pytest.approx(at_half)
+        # An hour or less up or down on anything pays the crypto rate.
+        raw_short = {**raw, "category": "Commodities", "subtype": "up_or_down", "open_time": t - 3_600_000}
+        crypto = PolymarketFeeModel.for_market(Market.model_validate(_market_with({**raw_short, "category": "Crypto"})))
+        fees = PolymarketFeeModel.for_market(Market.model_validate(_market_with(raw_short)))
+        assert fees.calculate(0.5, 100, is_maker=False) == crypto.calculate(0.5, 100, is_maker=False)
+        # The rate the server reports wins over the table, no fee included.
+        fees = PolymarketFeeModel.for_market(Market.model_validate(_market_with({**raw, "fee_rate": 0})))
+        assert fees.calculate(0.5, 100, is_maker=False) == 0
+        fees = PolymarketFeeModel.for_market(Market.model_validate(_market_with({**raw, "fee_rate": 0.03})))
+        assert fees.calculate(0.5, 100, is_maker=False) == pytest.approx(0.75)
 
     def test_zero_fee_model(self):
         fm = ZeroFeeModel()
@@ -542,7 +565,7 @@ class TestStrategyContext:
             client.backtest(SellWithoutHolding(), "m1", after=1000, before=6000, initial_cash="10000.0000", latency_ms=0, limit_fill_rate=1.0)
 
     def test_limit_price_validation(self, mock_api, client):
-        """Limit price outside (0, 1) should raise ValueError."""
+        """Limit price outside [0, 1] should raise ValueError."""
         m1 = _market_with({"id": "m1", "open_time": 1000, "close_time": 6000})
 
         class BadLimit(Strategy):
@@ -554,6 +577,30 @@ class TestStrategyContext:
             return_value=httpx.Response(200, json=_history_response(SNAPSHOT_1)))
         with pytest.raises(ValueError, match="Limit price must be in"):
             client.backtest(BadLimit(), "m1", after=1000, before=6000, initial_cash="10000.0000", latency_ms=0, limit_fill_rate=1.0)
+
+    @pytest.mark.parametrize("latency_ms", [0, 50])
+    def test_limit_at_the_quote_of_an_empty_side_is_rejected(self, mock_api, client, latency_ms):
+        """best_ask is 1 with no asks: an order at it is rejected, the run goes on."""
+        m1 = _market_with({"id": "m1", "open_time": 1000, "close_time": 6000})
+        no_asks = {**SNAPSHOT_1, "asks": []}
+        rejects, books = [], []
+
+        class ReadsBestAsk(Strategy):
+            def on_book(self, ctx, market, book):
+                books.append(book.best_ask)
+                if book.best_ask and book.best_ask > 0.9:
+                    ctx.buy_yes(size=5, limit_price=book.best_ask)
+
+            def on_reject(self, ctx, market, order):
+                rejects.append((order.limit_price, order.status))
+
+        mock_api.get("/markets/m1").mock(return_value=httpx.Response(200, json=m1))
+        mock_api.get("/markets/m1/orderbook/history").mock(
+            return_value=httpx.Response(200, json=_history_response(no_asks, SNAPSHOT_2)))
+        result = client.backtest(ReadsBestAsk(), "m1", after=1000, before=6000, initial_cash=1000, latency_ms=latency_ms)
+        assert books == [1.0, 0.68]
+        assert rejects == [(1.0, OrderStatus.CANCELLED)]
+        assert result.total_trades == 0
 
     def test_buy_accepts_numeric_size_and_limit_price(self, mock_api, client):
         """size/limit_price accept float/int/Decimal so strategies don't have
@@ -655,7 +702,7 @@ class TestEngineIntegration:
     def test_sell_before_settlement(self, mock_api, client):
         """Buy then sell before settlement → realized P&L from trade, not settlement."""
         m1 = _market_with({
-            "id": "m1", "status": "resolved",
+            "id": "m1", "status": "resolved", "series_id": "s1",
             "winning_outcome": "Yes", "winning_outcome_index": 0,
             "open_time": 1000, "close_time": 6000, "resolved_at": 6000,
         })
@@ -675,10 +722,92 @@ class TestEngineIntegration:
         mock_api.get("/markets/m1/orderbook/history").mock(
             return_value=httpx.Response(200, json=_history_response(SNAPSHOT_1, DELTA_1, SNAPSHOT_2)))
 
-        result = client.backtest(BuyAndSell(), "m1", after=1000, before=6000, initial_cash="10000.0000", latency_ms=0, limit_fill_rate=1.0, settlement_delay_ms=0)
+        result = client.backtest(BuyAndSell(), "m1", after=1000, before=6000, initial_cash="10000.0000", fees=None, latency_ms=0, limit_fill_rate=1.0, settlement_delay_ms=0)
         assert result.total_trades == 2
-        # No settlement since position is flat
+        # No settlement since position is flat, but the market still counts.
         assert len(result.settlements_df()) == 0
+        assert result.total_pnl == pytest.approx(-2.0)  # bought at 0.67, sold at 0.65
+        assert (result.win_rate, result.profit_factor) == (0.0, 0.0)
+        assert result.expectancy == result.avg_loss == pytest.approx(-2.0)
+        assert result.avg_holding_ms == 500
+        assert result.max_drawdown == pytest.approx(2.0 / 10_000)
+        [(series, by)] = result.by_series().items()
+        assert series == "s1"
+        assert by["total_pnl"] == pytest.approx(-2.0) and by["total_trades"] == 2
+
+    def test_partial_exit_adds_up_and_survives_save(self, mock_api, client, tmp_path):
+        """Exits, settlement and fees of every market add up to total_pnl."""
+        m1 = _market_with({
+            "id": "m1", "status": "resolved", "fee_rate": 0.05,
+            "winning_outcome": "Yes", "winning_outcome_index": 0,
+            "open_time": 1000, "close_time": 6000, "resolved_at": 6000,
+        })
+
+        class SellHalf(Strategy):
+            def on_market_start(self, ctx, market, book):
+                ctx.buy_yes(size=100)
+
+            def on_book(self, ctx, market, book):
+                if ctx.position().shares == 100:
+                    ctx.sell_yes(size=50)
+
+        mock_api.get("/markets/m1").mock(return_value=httpx.Response(200, json=m1))
+        mock_api.get("/markets/m1/orderbook/history").mock(
+            return_value=httpx.Response(200, json=_history_response(SNAPSHOT_1, DELTA_1, SNAPSHOT_2)))
+        result = client.backtest(SellHalf(), "m1", after=1000, before=6000, initial_cash=1000, latency_ms=0, settlement_delay_ms=0)
+        assert result.total_trades == 2
+        assert result.total_fees == pytest.approx(0.05 * (100 * 0.67 * 0.33 + 50 * 0.65 * 0.35), abs=1e-4)
+        assert result.total_pnl == pytest.approx(50 * 0.33 - 50 * 0.02 - result.total_fees)
+        loaded = type(result).load(result.save(tmp_path / "run"))
+        assert result.avg_holding_ms == 5000  # to the settlement, not the last fill
+        for r in (result, loaded):
+            assert r.expectancy * r.markets_traded == pytest.approx(result.total_pnl)
+            assert sum(s["total_pnl"] for s in r.by_series().values()) == pytest.approx(result.total_pnl)
+
+    def test_open_position_without_bids_is_marked_at_zero(self, mock_api, client):
+        m1 = _market_with({"id": "m1", "status": "active", "open_time": 1000, "close_time": 6000})
+        no_bids = {"type": "snapshot", "t": 5000, "is_reseed": False, "bids": [], "asks": SNAPSHOT_2["asks"]}
+
+        class Hold(Strategy):
+            def on_market_start(self, ctx, market, book):
+                ctx.buy_yes(size=100)
+
+        mock_api.get("/markets/m1").mock(return_value=httpx.Response(200, json=m1))
+        mock_api.get("/markets/m1/orderbook/history").mock(
+            return_value=httpx.Response(200, json=_history_response(SNAPSHOT_1, no_bids)))
+        result = client.backtest(Hold(), "m1", after=1000, before=6000, initial_cash=1000, fees=None, latency_ms=0)
+        assert result.total_pnl == pytest.approx(-67.0)
+        assert result.avg_holding_ms == 4000  # still held: to the end of the run
+
+    def test_order_filled_after_the_last_event_is_marked(self, mock_api, client):
+        """The last order of one market activates while only another still runs."""
+        for mid, events in (("m1", (SNAPSHOT_1, {**SNAPSHOT_1, "t": 1500})), ("m2", (SNAPSHOT_1, SNAPSHOT_2))):
+            mock_api.get(f"/markets/{mid}").mock(return_value=httpx.Response(200, json=_market_with(
+                {"id": mid, "status": "active", "open_time": 1000, "close_time": 6000})))
+            mock_api.get(f"/markets/{mid}/orderbook/history").mock(
+                return_value=httpx.Response(200, json=_history_response(*events)))
+
+        class LateBuyer(Strategy):
+            def on_book(self, ctx, market, book):
+                if market.id == "m1" and ctx.time == 1500:
+                    ctx.buy_yes(size=100)
+
+        result = client.backtest(LateBuyer(), ["m1", "m2"], after=1000, before=6000, initial_cash=1000, fees=None, latency_ms=50)
+        assert result.total_trades == 1
+        assert result.total_pnl == pytest.approx(-2.0)  # bought at 0.67, sells for 0.65
+
+    def test_returns_and_drawdown(self):
+        """Per market returns are on the cash put in, drawdown is a share of the peak."""
+        portfolio = Portfolio(100)
+        for mid, side, price in (("a", OrderSide.BUY_YES, 0.5), ("a", OrderSide.SELL_YES, 1.0),
+                                 ("b", OrderSide.BUY_YES, 0.2), ("b", OrderSide.SELL_YES, 0.1)):
+            portfolio.apply_fill(Fill(order_id="o", market_id=mid, side=side, price=price, size=10, fee=0, timestamp=1, is_maker=False))
+        curve = [{"t": t, "equity": e, "cash": e, "pnl": 0} for t, e in enumerate((100, 200, 100, 104))]
+        result = BacktestResult(portfolio=portfolio, orders=[], settlements=[], equity_curve=curve)
+        # Returns 1.0 and -0.5: mean 0.25, sample deviation 1.0607, downside 0.3536.
+        assert result.sharpe_ratio == pytest.approx(0.25 / 1.125 ** 0.5)
+        assert result.sortino_ratio == pytest.approx(0.25 / 0.125 ** 0.5)
+        assert result.max_drawdown == pytest.approx(0.5)
 
     def test_limit_order_fills_on_trade(self, mock_api, client):
         """Limit BUY_YES fills when a matching SELL trade occurs."""
@@ -1462,6 +1591,96 @@ class TestLatencySimulation:
         # the stream (DELTA_1 at t=1500) drains the pending queue and fires
         # the activation at its own activate_at — not at the event's time.
         assert fill_times[0] == 1050
+
+    @pytest.mark.parametrize("latency_ms", [50, 500], ids=["between events", "at an event"])
+    def test_orders_from_on_fill_are_kept_and_cancelled_ones_do_not_fire(self, mock_api, client, latency_ms):
+        """A hook runs while pending orders are being activated: the order it
+        submits must stay queued and the one it cancels must not fill."""
+        m1 = _market_with({
+            "id": "m1", "status": "resolved",
+            "winning_outcome": "Yes", "winning_outcome_index": 0,
+            "open_time": 1000, "close_time": 6000, "resolved_at": 6000,
+        })
+
+        class TakeProfit(Strategy):
+            def on_market_start(self, ctx, market, book):
+                self.sides = []
+                ctx.buy_yes(size="10.0000")
+                self.other = ctx.buy_yes(size="20.0000")
+
+            def on_fill(self, ctx, market, fill):
+                self.sides.append((fill.side.value, fill.size))
+                if len(self.sides) == 1:
+                    ctx.cancel(self.other)
+                    ctx.sell_yes(size="10.0000")
+
+        mock_api.get("/markets/m1").mock(return_value=httpx.Response(200, json=m1))
+        mock_api.get("/markets/m1/orderbook/history").mock(
+            return_value=httpx.Response(200, json=_history_response(
+                SNAPSHOT_1, DELTA_1, TRADE_SELL, SNAPSHOT_2)))
+        strategy = TakeProfit()
+        client.backtest(strategy, "m1", after=1000, before=6000, initial_cash=1000,
+                        fees=None, latency_ms=latency_ms, settlement_delay_ms=0)
+        assert strategy.sides == [("BUY_YES", 10.0), ("SELL_YES", 10.0)]
+
+    @pytest.mark.parametrize("latency_ms", [50, 500], ids=["between events", "at an event"])
+    def test_cancel_all_in_a_hook_reaches_orders_due_at_the_same_moment(self, mock_api, client, latency_ms):
+        m1 = _market_with({
+            "id": "m1", "status": "resolved",
+            "winning_outcome": "Yes", "winning_outcome_index": 0,
+            "open_time": 1000, "close_time": 6000, "resolved_at": 6000,
+        })
+
+        class CancelRest(Strategy):
+            def on_market_start(self, ctx, market, book):
+                self.orders = [ctx.buy_yes(size="10.0000"), ctx.buy_yes(size="20.0000")]
+
+            def on_fill(self, ctx, market, fill):
+                ctx.cancel_all()
+
+        mock_api.get("/markets/m1").mock(return_value=httpx.Response(200, json=m1))
+        mock_api.get("/markets/m1/orderbook/history").mock(
+            return_value=httpx.Response(200, json=_history_response(
+                SNAPSHOT_1, DELTA_1, TRADE_SELL, SNAPSHOT_2)))
+        strategy = CancelRest()
+        client.backtest(strategy, "m1", after=1000, before=6000, initial_cash=1000,
+                        fees=None, latency_ms=latency_ms)
+        assert [o.status.value for o in strategy.orders] == ["FILLED", "CANCELLED"]
+
+    def test_time_never_runs_back_when_a_hook_trades_across_markets(self, mock_api, client):
+        """m1 is quiet while m2 has events: the sell placed in on_fill is due
+        before the last m2 event and must not fill in its past."""
+        for mid, times in (("m1", (1000, 5000)), ("m2", (2000, 3000))):
+            mock_api.get(f"/markets/{mid}").mock(return_value=httpx.Response(200, json=_market_with({
+                "id": mid, "status": "resolved",
+                "winning_outcome": "Yes", "winning_outcome_index": 0,
+                "open_time": 1000, "close_time": 6000, "resolved_at": 6000,
+            })))
+            mock_api.get(f"/markets/{mid}/orderbook/history").mock(
+                return_value=httpx.Response(200, json=_history_response(
+                    *({**SNAPSHOT_1, "t": t} for t in times))))
+
+        class Flip(Strategy):
+            def on_market_start(self, ctx, market, book):
+                self.seen = getattr(self, "seen", [])
+                self.fills = getattr(self, "fills", [])
+                if market.id == "m1":
+                    ctx.buy_yes(size="10.0000")
+
+            def on_book(self, ctx, market, book):
+                self.seen.append(ctx.time)
+
+            def on_fill(self, ctx, market, fill):
+                self.seen.append(ctx.time)
+                self.fills.append(fill.side.value)
+                if fill.side.value == "BUY_YES":
+                    ctx.sell_yes(size="10.0000")
+
+        strategy = Flip()
+        client.backtest(strategy, ["m1", "m2"], after=1000, before=6000, initial_cash=1000,
+                        fees=None, latency_ms=50, settlement_delay_ms=0)
+        assert strategy.fills == ["BUY_YES", "SELL_YES"]
+        assert strategy.seen == sorted(strategy.seen)
 
     def test_no_latency_fills_immediately(self, mock_api, client):
         """With latency_ms=0, market order fills on the same event."""

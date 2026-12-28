@@ -10,7 +10,7 @@ from conftest import SAMPLE_MARKET, SAMPLE_ORDERBOOK, SAMPLE_SERIES
 from marketlens import MarketLens
 from marketlens.backtest import Strategy
 from marketlens.backtest import _engine as engine_mod
-from marketlens.backtest._engine import _coverage_gap
+from marketlens.backtest._engine import _coverage_gap, _stream_window
 from marketlens.backtest._results import BacktestResult
 from marketlens.exceptions import DataNotAvailableError, HistoryWindowError, NotFoundError
 from marketlens.types.market import Market
@@ -640,3 +640,17 @@ def test_every_target_carries_its_span(mock_api, client, status_lines):
         "m-solo": {"kind": "market", "data_start": T_OPEN - 5, "data_end": None, "collection_tier": "streamed"},
     }
     assert "coverage" in result.summary()
+
+
+def test_replay_ends_at_the_platform_resolution():
+    """data_end is the last non-empty snapshot: trades between it and the close
+    replay, and rows after an early resolution do not."""
+    late = _mk(data_start=T_OPEN, data_end=T_CLOSE - 30_000, platform_resolved_at=T_CLOSE + 20_000)
+    assert _stream_window(late, None, None) == (T_OPEN, T_CLOSE)
+    early = _mk(data_start=T_OPEN, data_end=T_CLOSE - 90_000, platform_resolved_at=T_CLOSE - 60_000)
+    assert _stream_window(early, None, None) == (T_OPEN, T_CLOSE - 60_000)
+    # A window that starts after data_end but before the resolution has trades.
+    assert _coverage_gap(late, T_CLOSE - 20_000, None) is None
+    assert _coverage_gap(early, T_CLOSE - 50_000, None) == "no coverage in window"
+    unknown = _mk(data_start=T_OPEN, data_end=T_CLOSE - 30_000, platform_resolved_at=None)
+    assert _stream_window(unknown, None, None) == (T_OPEN, T_CLOSE - 30_000)

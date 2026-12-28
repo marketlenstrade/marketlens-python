@@ -43,7 +43,7 @@ def _make_order(side: OrderSide, size: float, limit_price: float) -> Order:
 
 def _sim(fee_model=None) -> FillSimulator:
     return FillSimulator(
-        fee_model=fee_model or PolymarketFeeModel.crypto(),
+        fee_model=fee_model or PolymarketFeeModel(0.05),
         max_fill_fraction=1.0,
     )
 
@@ -98,7 +98,7 @@ class TestBuyYesCrossing:
         assert fill.size == pytest.approx(20.0)
 
     def test_taker_fee_charged(self):
-        sim = _sim(PolymarketFeeModel.crypto())
+        sim = _sim(PolymarketFeeModel(0.05))
         book = _make_book([(0.49, 100)], [(0.50, 100)])
         order = _make_order(OrderSide.BUY_YES, 100, 0.50)
         fill = sim.try_fill_crossing_limit_order(order, book, 1000)

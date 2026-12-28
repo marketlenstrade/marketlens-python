@@ -167,17 +167,17 @@ print(quote.rows_charged)  # cost of the real call, narrow the window if too hig
 ```python
 result.total_pnl            # net P&L
 result.total_return         # as decimal (0.12 = 12%)
-result.win_rate             # fraction of profitable settlements
-result.sharpe_ratio         # per-settlement (annualized time-series in alpha runs)
+result.win_rate             # fraction of traded markets that made money, net of fees
+result.sharpe_ratio         # per traded market (annualized time-series in alpha runs)
 result.sortino_ratio        # downside-adjusted
-result.max_drawdown         # peak-to-trough as fraction
+result.max_drawdown         # largest fall from a peak, as a fraction of the peak
 result.profit_factor        # gross wins / gross losses
-result.expectancy           # avg net P&L per settlement
+result.expectancy           # avg net P&L per traded market
 result.skipped              # markets in the window with no replayable data, and why
 
 result.trades_df()          # per-fill DataFrame
 result.orders_df()          # per-order DataFrame
-result.settlements_df()     # per-market settlement P&L
+result.settlements_df()     # P&L of the shares held to resolution
 result.equity_df()          # equity curve time series
 result.by_series()          # per-series P&L attribution
 ```
@@ -349,7 +349,7 @@ Execution `ctx` provides `buy_yes()`, `sell_yes()`, `buy_no()`, `sell_no()`, `ca
 | `queue_position` | `False` | CLOB queue modeling: fills only when queue-ahead is drained by trades |
 | `limit_fill_rate` | `0.1` | Fraction of trade size filling your limit (ignored when `queue_position=True`) |
 | `slippage_bps` | `0` | Extra price penalty on market order fills |
-| `fees` | `"polymarket"` | Auto-detects crypto vs sports fee schedule; `None` for zero fees |
+| `fees` | `"polymarket"` | Polymarket's taker fee, `shares * rate * price * (1 - price)`, at the last rate each market had; makers pay nothing; builder fees are not included; `None` for zero fees |
 | `max_fill_fraction` | `1.0` | Max fraction of each book level consumed per order |
 | `include_trades` | `True` | Fetch trade data (required for limit fills and `on_trade`) |
 | `settlement_delay_ms` | `5000` | Delay before filled tokens become sellable (on-chain settlement) |
@@ -368,7 +368,7 @@ The tick-only options (`latency_ms`, `queue_position`, `limit_fill_rate`, `settl
 
 ### Numeric conventions
 
-All numeric fields (prices, sizes, volumes, fees, statistics) are `float`, with defaults picked so call sites need no guards: sizes and rates default to `0.0`, and a book side with no orders has no real price, so its `best_bid` or `best_ask` and the `midpoint` hold a placeholder, not a quote. Sizes (book levels, `bid_depth`, `ask_depth`, trade `size`, candle `volume`) are shares, not dollars; a level's dollar value is price times size. Genuinely optional values (`winning_outcome` before resolution, `strike` on non-structured markets, `book.spread_bps()` on an empty book) return `None`. Check `book.bid_levels` / `book.ask_levels` before trusting a price, never compare prices to a default.
+All numeric fields (prices, sizes, volumes, fees, statistics) are `float`, with defaults picked so call sites need no guards: sizes default to `0.0`, and an empty book side reads as the end of the price range: no bids is a `best_bid` of 0, no asks a `best_ask` of 1, and `midpoint` and `spread` follow from those two. Sizes (book levels, `bid_depth`, `ask_depth`, trade `size`, candle `volume`) are shares, not dollars; a level's dollar value is price times size. Genuinely optional values (`winning_outcome` before resolution, `strike` on non-structured markets, `book.spread_bps()` on an empty book) return `None`. Check `book.bid_levels` / `book.ask_levels` when you need a real quote on both sides.
 
 ### Resources
 

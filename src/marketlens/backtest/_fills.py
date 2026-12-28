@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 # misses against API-supplied values.
 _PRICE_DP = 4
 _SHARE_DP = 4
+_FEE_DP = 5
 _PRICE_EPS = 5e-5  # half a tick at 4 d.p.
 
 
@@ -224,7 +225,7 @@ class FillSimulator:
             side=order.side,
             price=fill_price_q,
             size=fill_size_q,
-            fee=_qs(fee),
+            fee=round(fee, _FEE_DP),
             timestamp=timestamp,
             is_maker=False,
         )
@@ -309,7 +310,7 @@ class FillSimulator:
             side=order.side,
             price=fill_price_q,
             size=fill_size_q,
-            fee=_qs(fee),
+            fee=round(fee, _FEE_DP),
             timestamp=timestamp,
             is_maker=False,
         )
@@ -372,7 +373,7 @@ class FillSimulator:
             side=order.side,
             price=_qp(limit_price),
             size=fill_size,
-            fee=_qs(fee),
+            fee=round(fee, _FEE_DP),
             timestamp=timestamp,
             is_maker=True,
         )
