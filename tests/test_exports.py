@@ -418,6 +418,26 @@ class TestSeriesDownload:
         )
         assert quote.wall.rows_needed == 60
 
+    def test_wall_without_a_reset_does_not_mention_one(self, mock_api, client, tmp_path):
+        url = "https://marketlens.trade/console/billing?checkout=archive"
+        manifest = self._manifest(ready_ids=[], events=0)
+        manifest["rate_limited"] = [{"market_id": "m9", "events": 70, "rows": 60}]
+        manifest["wall"] = {
+            "reason": "archive_rows", "markets_withheld": 1, "rows_needed": 60,
+            "resets_at": None, "upgrade_url": url,
+        }
+        mock_api.get("/series/btc-daily/export").mock(
+            return_value=httpx.Response(200, json=manifest)
+        )
+        _series_404(mock_api, "btc-daily")
+
+        with pytest.raises(IncompleteExportError) as exc:
+            client.exports.download_series(
+                "btc-daily", data_dir=str(tmp_path), progress=False,
+            )
+        assert exc.value.resets_at is None
+        assert str(exc.value).endswith(f"needs 60 data rows. Narrow the window or add rows at {url}.")
+
     def test_free_wall_carries_the_server_allowance_text(self, mock_api, client, tmp_path):
         text = (
             "This export needs 60 data rows; 10 of your 2,000,000 free rows are left."

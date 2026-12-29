@@ -103,9 +103,11 @@ class FreeAllowanceExhaustedError(APIError):
 
 
 class RowLimitExceededError(APIError):
-    """429 Monthly data row allowance exhausted (paid tiers).
+    """429 Data row allowance exhausted (paid accounts).
 
-    Resets on the first of the month (UTC). Not auto-retried by the SDK.
+    Monthly rows reset on the first of the month (UTC); Archive rows do not
+    reset, and the message carries the link to add more. Not auto-retried by
+    the SDK.
     """
 
     def __init__(self, status_code: int, code: str, message: str, retry_after: int | None = None) -> None:
@@ -161,9 +163,10 @@ class IncompleteExportError(MarketLensError):
     on a partial market set (which would produce plausible but wrong
     results). ``missing`` lists the market ids the server withheld;
     ``rows_needed`` is the unlock cost of those files; ``upgrade_url`` and
-    ``resets_at`` (epoch ms) come from the server's ``wall`` block;
+    ``resets_at`` (epoch ms, None when the rows do not reset) come from the
+    server's ``wall`` block;
     ``result`` is the ``SeriesDownloadResult`` for what was delivered.
-    Narrow the window, wait for the reset, or upgrade the plan, then rerun
+    Narrow the window, wait for the reset if there is one, or get more rows, then rerun
     with the same ``data_dir``: markets already downloaded are unlocked and
     free. On Free the message is the server's ``FreeAllowanceExhaustedError`` text.
     """

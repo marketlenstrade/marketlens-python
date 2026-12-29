@@ -214,8 +214,8 @@ def _finish_series(series_id: str, data_dir: Path, result: "SeriesDownloadResult
     except OSError:
         pass
     reason = wall.message if wall and wall.message else (
-        f"Unlocking them needs {rows_needed:,} data rows. Narrow the window,"
-        " wait for the allowance reset, or upgrade the plan"
+        f"Unlocking them needs {rows_needed:,} data rows. Narrow the window"
+        + (" or add rows" if wall and wall.resets_at is None else ", wait for the allowance reset, or upgrade the plan")
         + (f" at {wall.upgrade_url}" if wall and wall.upgrade_url else "") + "."
     )
     raise IncompleteExportError(
@@ -373,7 +373,7 @@ class Exports:
             When the server withheld markets because unlocking them would
             exceed the remaining row balance, the ready files are downloaded
             and then ``IncompleteExportError`` is raised, carrying the
-            server's ``wall`` (rows needed, reset time, upgrade link) and
+            server's ``wall`` (rows needed, reset time if any, upgrade link) and
             the partial result; ``dry_run`` never raises. The result is
             ``os.PathLike`` (its ``__fspath__`` returns the data directory),
             so it can be passed directly to

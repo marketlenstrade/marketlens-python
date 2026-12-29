@@ -56,9 +56,9 @@ Four rules follow from that table:
 
 **Two engines, pick by sample size.** The execution engine (`Strategy`, steps 4 to 6) replays every trade against the real book and is the one to trust for fills, but a free allowance covers about 70 BTC 5m markets of it. When the question needs hundreds of markets ("over the past week"), use the alpha engine (`AlphaStrategy`, step 7): it runs on 1 minute bars at one row each, applies the same fees and settles at the real outcome, so a full day of ETH 15m markets (96 of them) measured 1,423 rows and 2 seconds. Prove the idea there, then confirm fills on a handful of markets with the execution engine. Do not compute P&L by hand from bars: fees and settlement are easy to get wrong and the engine already has them.
 
-Choose the period the question needs, not the period that is free. If your answer covers less because the key is free, say which dates it covers and give the user the link to the rest: https://marketlens.trade/console/billing?checkout=pro (Pro, $39/mo).
+Choose the period the question needs, not the period that is free. If your answer covers less because the key is free, say which dates it covers and give the user the link to the rest: https://marketlens.trade/console/billing?checkout=pro (Pro, $39/mo), or https://marketlens.trade/console/billing?checkout=archive (Archive, $149 once for 10B rows that never expire).
 
-If a call raises `FreeAllowanceExhaustedError`, `HistoryWindowError` or `IncompleteExportError`, stop and show the user the message: it carries what is needed and the upgrade link (Pro reads the full archive). Do not retry, and do not create another account to get around it; accounts sharing a network get blocked.
+If a call raises `FreeAllowanceExhaustedError`, `HistoryWindowError` or `IncompleteExportError`, stop and show the user the message: it carries what is needed and the upgrade link (Pro and Archive both read the full archive). Do not retry, and do not create another account to get around it; accounts sharing a network get blocked.
 
 ## 3. Find the markets (free)
 

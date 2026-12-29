@@ -2,6 +2,11 @@
 
 All notable changes to the `marketlens` Python SDK, version by version.
 
+## [1.8.18] 2026-12-29
+
+* `IncompleteExportError` no longer says to wait for a reset when the account's rows do not reset (Archive). It gives the rows needed and the link to add more, and `resets_at` is `None`.
+* Docs: the README, the MCP server instructions and both agent skills name Archive next to Pro: $149 once for 10B data rows that never expire, no subscription.
+
 ## [1.8.17] 2026-12-28
 
 * Backtest fees are the ones Polymarket charges: a taker pays `shares * rate * price * (1 - price)`, at the last rate the market had, for all its fills. Before, every crypto market used the curve that ended on 2026-03-30, sports used an old rate, and weather, esports, politics, economics and the rest paid nothing. `market.fee_rate` carries the rate when the server knows it, otherwise the category's published rate for the close date applies. Fees a trading app adds on top (builder fees) are not included. `total_fees` and `total_pnl` change for almost every strategy that takes liquidity. `PolymarketFeeModel.for_market(market)` replaces the `crypto()`, `sports()` and `for_category()` constructors.

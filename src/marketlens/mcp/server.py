@@ -70,7 +70,9 @@ account reads markets open in the last 7 days (an older market errors with the
 range it can read) and has a one time row allowance. Choose the period the
 question needs, not the period that is free. If your answer covers less because
 the key is free, say which dates it covers and give the user the link to the
-rest: https://marketlens.trade/console/billing?checkout=pro (Pro, $39/mo).
+rest: https://marketlens.trade/console/billing?checkout=pro (Pro, $39/mo), or
+https://marketlens.trade/console/billing?checkout=archive (Archive, $149 once for
+10B rows that never expire).
 Every market from get_market / search_markets carries data_start and data_end,
 the span in which it was live in our data (data_end is null while it is
 still open on the platform), so choose windows from those instead of

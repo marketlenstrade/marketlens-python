@@ -10,7 +10,7 @@ Polymarket historical data and backtesting in Python. Marketlens records every o
 pip install marketlens
 ```
 
-Python 3.10+. Get a free API key at [marketlens.trade](https://marketlens.trade/?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) and export it as `MARKETLENS_API_KEY`. Order book history starts 2026-03-01; a free key reads markets open in the last 7 days, with 2M data rows once. Pro reads the full archive for $39/mo.
+Python 3.10+. Get a free API key at [marketlens.trade](https://marketlens.trade/?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) and export it as `MARKETLENS_API_KEY`. Order book history starts 2026-03-01; a free key reads markets open in the last 7 days, with 2M data rows once. Pro reads the full archive for $39/mo; Archive is $149 once for 10B data rows that never expire, no subscription.
 
 ## Quickstart
 
@@ -152,7 +152,7 @@ result = client.backtest(strategy, "btc-up-or-down-5m", data_dir=data,
                          after=end - timedelta(minutes=30), before=end)
 ```
 
-Exports are Parquet files (snapshots, deltas, trades, and reference prices for the underlying), built server-side. A single market comes via `client.exports.download(market_id)`, which raises `ExportNotReadyError` until its file is built (after the market resolves, usually within 2 hours); `download_series` lists such markets under `result.pending` and skips them. On a series with several kinds of bet (sports, esports), `download_series(..., subtype="moneyline")` downloads and bills only that kind. When your remaining row allowance does not cover the whole window, the ready files are downloaded and then `IncompleteExportError` is raised with the rows needed to finish, the reset time and the upgrade link; rerun with the same `data_dir` after upgrading, since downloaded files re-download free.
+Exports are Parquet files (snapshots, deltas, trades, and reference prices for the underlying), built server-side. A single market comes via `client.exports.download(market_id)`, which raises `ExportNotReadyError` until its file is built (after the market resolves, usually within 2 hours); `download_series` lists such markets under `result.pending` and skips them. On a series with several kinds of bet (sports, esports), `download_series(..., subtype="moneyline")` downloads and bills only that kind. When your remaining row allowance does not cover the whole window, the ready files are downloaded and then `IncompleteExportError` is raised with the rows needed to finish, the reset time if there is one, and the link to get more; rerun with the same `data_dir` after that, since downloaded files re-download free.
 
 Downloads charge data rows against your plan's row balance the first time you take each file; a file you already unlocked charges zero rows on every later download, so polling a series or re-downloading is free. To see the cost of a window before spending it, pass `dry_run=True`: the same result comes back with `rows_charged` as an exact price quote (already accounting for files you own) and `ready` naming the markets a real call would download, but nothing is downloaded, billed, or unlocked.
 
