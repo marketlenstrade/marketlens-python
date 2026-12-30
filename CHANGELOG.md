@@ -2,6 +2,11 @@
 
 All notable changes to the `marketlens` Python SDK, version by version.
 
+## [1.8.19] 2026-12-30
+
+* Up or down markets carry the prices Polymarket settled them on: `market.strike` is the official price to beat, and the new `market.final_price` and `market.resolution_source` are the price at the close and the source the market settles on. `strike` used to be `None` on these markets. The server sends it to every SDK version. Both prices are `None` where Polymarket published none, as on most daily stock and currency markets. `final_price` is known only after the close, like `winning_outcome`, so a strategy must not read it.
+* Docs: `ctx.reference_price()` is Binance spot, which is not the feed up or down markets settle on.
+
 ## [1.8.18] 2026-12-29
 
 * `IncompleteExportError` no longer says to wait for a reset when the account's rows do not reset (Archive). It gives the rows needed and the link to add more, and `resets_at` is `None`.

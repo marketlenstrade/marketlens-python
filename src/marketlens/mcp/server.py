@@ -715,6 +715,11 @@ ctx:
   books -> dict[market_id, OrderBook]   # all active books
   reference_price(market_id=None) -> float | None   # Binance spot, last finished minute; a signal, not the resolution oracle
 
+market.strike: the level the market settles against. On up/down markets, the price to beat
+  (None if the platform published none); it comes from another feed than reference_price(),
+  so the two differ, by about 10 bps on crypto. Never read market.final_price or market.winning_outcome:
+  they are known only after the close.
+
 book: midpoint, best_bid, best_ask, spread, bid_levels, ask_levels (0 = that side empty,
   read as best_bid 0 or best_ask 1),
   spread_bps(), microprice(), imbalance(levels=3), impact(side, size), slippage(side, size).

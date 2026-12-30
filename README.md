@@ -247,7 +247,7 @@ book.slippage("BUY", 1000)     # slippage from mid
 book.depth_within(0.02)        # (bid, ask) depth within 2c of mid
 ```
 
-Binance spot at 1-second resolution is available for crypto underlyings (BTC, ETH, SOL, XRP, etc.), directly or inside backtests via `ctx.reference_price()`:
+Binance spot at 1-second resolution is available for crypto underlyings (BTC, ETH, SOL, XRP, etc.), directly or inside backtests via `ctx.reference_price()`. Up or down markets settle on another feed: `market.strike` is the official price to beat, `market.final_price` the price at the close and `market.resolution_source` the feed.
 
 ```python
 candles = client.reference.candles(

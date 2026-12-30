@@ -112,6 +112,8 @@ Candle resolutions: `1s`, `5s`, `10s`, `30s`, `1m`, `5m`, `15m`, `1h`, `4h`, `1d
 
 For a market that is still open, pass `before=datetime.now(timezone.utc)`.
 
+An up or down market carries its official prices: `m.strike` (the price to beat), `m.final_price` (the price at the close; Up wins at or above the strike) and `m.resolution_source` (the feed). The prices are `None` where Polymarket published none. Do not rebuild them from Binance, which is another feed.
+
 Binance spot for the underlying of a crypto market (one row per candle):
 
 ```python

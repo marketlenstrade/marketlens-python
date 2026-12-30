@@ -33,8 +33,10 @@ class TestTypesParsing:
         assert m.status == "active"
 
     def test_market_coverage_fields(self):
-        m = Market.model_validate({**SAMPLE_MARKET, "data_start": 5, "deltas_start": 7, "fee_rate": "0.05"})
+        m = Market.model_validate({**SAMPLE_MARKET, "data_start": 5, "deltas_start": 7, "fee_rate": "0.05",
+                                    "final_price": 48265.4, "resolution_source": "https://feed"})
         assert (m.data_start, m.deltas_start, m.fee_rate) == (5, 7, 0.05)
+        assert (m.final_price, m.resolution_source) == (48265.4, "https://feed")
         old = Market.model_validate(SAMPLE_MARKET)
         assert old.deltas_start is None and old.fee_rate is None
 

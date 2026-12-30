@@ -137,7 +137,7 @@ Hooks, override any subset:
 - `ctx.cancel(order)`, `ctx.cancel_all()`.
 - `ctx.position()` returns `side` ("YES", "NO" or "FLAT"), `shares`, `avg_entry_price`, `unrealized_pnl`, `realized_pnl`. The field is `shares`, not `size`.
 - `ctx.cash`, `ctx.equity`, `ctx.open_orders`, `ctx.time` (epoch ms), `ctx.books` (dict of market id to book for every market live right now).
-- `ctx.reference_price()` is the Binance spot price of the underlying on crypto markets, `None` elsewhere.
+- `ctx.reference_price()` is the Binance spot price of the underlying on crypto markets, `None` elsewhere. Up or down markets settle on another feed: compare with `market.strike`, the official price to beat (`None` where Polymarket published none), and allow for a gap (about 10 basis points on 5 minute windows, December 2026). Never read `market.final_price` or `market.winning_outcome` in a strategy: they are known only after the close.
 
 `book`: `midpoint`, `best_bid`, `best_ask`, `spread`, `bid_levels`, `ask_levels`, `bids` and `asks` (lists with `.price`, `.size`), plus `microprice()`, `imbalance(levels=3)`, `spread_bps()`, `impact("BUY", shares)`. Prices are floats between 0 and 1; sizes are shares.
 

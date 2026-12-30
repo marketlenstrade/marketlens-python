@@ -74,6 +74,12 @@ class Market(BaseModel):
     # Taker fee rate: a taker pays shares * fee_rate * price * (1 - price).
     # None when unknown or from a server that predates it.
     fee_rate: float | None = None
+    # Up or down markets: strike is the price to beat, final_price the price at
+    # the close (Up wins at final_price >= strike) and resolution_source the
+    # price source. final_price is known only after close_time, like
+    # winning_outcome: a strategy must not read it.
+    final_price: float | None = None
+    resolution_source: str | None = None
     created_at: int
     updated_at: int
 
