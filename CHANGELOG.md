@@ -2,6 +2,14 @@
 
 All notable changes to the `marketlens` Python SDK, version by version.
 
+## [1.8.20] 2026-12-31
+
+* A backtest skips a resolved market that has no order book with the reason `no order book`, without asking for its history first. An `AlphaStrategy` with `price="close"` still replays it from candles; with the default `price="mid"` it used to be left out without a word and is now listed on `result.skipped`.
+* A backtest over several series says once, in one line, how many markets have no order book.
+* The MCP `run_backtest` tool takes `resolution` and `price`, so an agent can run an `AlphaStrategy` on trade candles.
+* The MCP server no longer says that a market without an order book has no trades or candles, and no longer adds that hint to errors that are not about the order book.
+* Docs: order books start 2026-03-01, later for some kinds of markets; trades and candles can reach further back. A resolved market whose `data_start` is `None` has no order book.
+
 ## [1.8.19] 2026-12-30
 
 * Up or down markets carry the prices Polymarket settled them on: `market.strike` is the official price to beat, and the new `market.final_price` and `market.resolution_source` are the price at the close and the source the market settles on. `strike` used to be `None` on these markets. The server sends it to every SDK version. Both prices are `None` where Polymarket published none, as on most daily stock and currency markets. `final_price` is known only after the close, like `winning_outcome`, so a strategy must not read it.

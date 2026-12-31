@@ -179,6 +179,18 @@ class TestAlphaBacktest:
             data_dir=str(tmp_path))
         assert res.total_trades == 0 and len(res._settlements) == 0
 
+    def test_market_with_no_order_book_needs_close_bars(self, mock_api, client):
+        market = {**_resolved_market(), "data_start": None, "data_end": None}
+        mock_api.get("/markets/m1").mock(return_value=httpx.Response(200, json=market))
+        candles = mock_api.get("/markets/m1/candles").mock(return_value=httpx.Response(200, json=_metrics_response(*(
+            {"open_time": i * MIN, "close_time": (i + 1) * MIN, "open": m, "high": m, "low": m, "close": m,
+             "vwap": m, "volume": 10.0, "trade_count": 1} for i, m in enumerate(_MIDS)))))
+        run = dict(after=0, before=11 * MIN, initial_cash=10_000)
+        mid = client.backtest(LongYes(), "m1", **run)
+        assert 'price="close"' in mid.skipped[0].reason and not candles.called
+        close = client.backtest(LongYes(), "m1", price="close", **run)
+        assert close.total_trades > 0 and not close.skipped
+
     @pytest.mark.parametrize("offline", [False, True])
     def test_named_market_before_the_free_window_raises_in_both_modes(self, mock_api, client, tmp_path, offline):
         from marketlens import HistoryWindowError

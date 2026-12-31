@@ -96,7 +96,8 @@ def _warnings(result: Any) -> list:
             f"skipped ({', '.join(f'{k}: {v}' for k, v in reasons.items())}); "
             "the result covers the remaining markets only. See skipped."
         )
-    coverage = getattr(result, "coverage", None) or {}
+    coverage = {t: c for t, c in (getattr(result, "coverage", None) or {}).items()
+                if c.get("data_start") is not None}
     if trades == 0 and coverage and not (getattr(result, "market_names", None) or {}):
         spans = "; ".join(
             f"{t}: {c.get('data_start')} to {c.get('data_end') if c.get('data_end') is not None else 'now'}"
@@ -145,11 +146,13 @@ def _config_kwargs(cfg: dict) -> dict:
         auto_merge=cfg.get("auto_merge", True),
         data_dir=cfg.get("data_dir"),
         progress=False,
+        resolution=cfg.get("resolution", "1m"),
+        price=cfg.get("price", "mid"),
     )
 
 
 def _load_strategy(code_path: str, class_name: str | None) -> Any:
-    from marketlens.backtest import Strategy
+    from marketlens.backtest import AlphaStrategy, Strategy
 
     spec = importlib.util.spec_from_file_location("ml_user_strategy", code_path)
     if spec is None or spec.loader is None:
@@ -160,7 +163,7 @@ def _load_strategy(code_path: str, class_name: str | None) -> Any:
 
     candidates = [
         v for v in vars(module).values()
-        if isinstance(v, type) and issubclass(v, Strategy) and v is not Strategy
+        if isinstance(v, type) and issubclass(v, Strategy) and v not in (Strategy, AlphaStrategy)
     ]
     if class_name:
         for c in candidates:
@@ -206,8 +209,9 @@ def _error_payload(exc: Exception) -> dict:
     details = getattr(exc, "details", None)
     if isinstance(details, dict) and details:
         payload.update(details)
-        from marketlens.mcp.server import _coverage_hint
-        payload["hint"] = _coverage_hint(exc)
+        if type(exc).__name__ == "DataNotAvailableError":
+            from marketlens.mcp.server import _coverage_hint
+            payload["hint"] = _coverage_hint(exc)
 
     # Expected API conditions (budget, not-ready, bad param) are self-explanatory
     # from the message; skip the noisy SDK-internal traceback. Keep the full

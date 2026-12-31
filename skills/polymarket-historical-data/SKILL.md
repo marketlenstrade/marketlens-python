@@ -6,7 +6,7 @@ license: MIT
 
 # Polymarket historical data
 
-Polymarket's own APIs serve the current order book and one price series per token; they do not keep past order books. Marketlens records every book update, trade and outcome since 2026-03-01 and serves them through a Python SDK. This skill is the path that works on the first try with a free API key. Read step 2 before pulling anything: a free account has a one time allowance and the tick-level calls can spend it in minutes.
+Polymarket's own APIs serve the current order book and one price series per token; they do not keep past order books. Marketlens records every book update, trade and outcome and serves them through a Python SDK. Order books start 2026-03-01, later for some series; trades and candles can reach further back. This skill is the path that works on the first try with a free API key. Read step 2 before pulling anything: a free account has a one time allowance and the tick-level calls can spend it in minutes.
 
 To run a trading strategy over this data, use the `polymarket-backtest` skill from the same repo.
 
@@ -31,7 +31,7 @@ print(r.headers.get("x-rows-remaining"), "of", r.headers.get("x-rows-limit"), "r
 ## 2. What a free account can do
 
 - **2,000,000 data rows, once.** The allowance does not reset. Each returned candle, trade, book level or order book event bills one row. Catalog calls (`client.markets`, `client.events`, `client.series` list and get) bill nothing.
-- **Markets from the last 7 days only.** A market whose data ended earlier raises `HistoryWindowError`. Paid plans read the archive back to 2026-03-01.
+- **Markets from the last 7 days only.** A market whose data ended earlier raises `HistoryWindowError`. Paid plans read the full archive.
 - **Tick-level history and Parquet files exist for resolved markets,** usually within 2 hours of resolution. Candles, trades and point-in-time books also work on open markets.
 
 Pick the cheapest call that answers the question. Measured on one BTC 5 minute market (free key, 2026-11-23):
@@ -76,7 +76,7 @@ m = client.markets.get("0x...condition id...")
 
 Every `Market` carries `id`, `question`, `status`, `outcomes` (name and `last_price`), `winning_outcome`, `volume`, `open_time`, `close_time`, `series_id`, `event_id`, `subtype`, and the two fields that matter most here:
 
-- **`data_start` and `data_end`** (epoch ms): the span in which the order book was recorded. `data_end` is `None` while the market is open. Take every `after=` and `before=` from these, never from guessed dates. Both `None` means no book was recorded for that market; skip it.
+- **`data_start` and `data_end`** (epoch ms): the span in which the order book was recorded. `data_end` is `None` while the market is open. Take every `after=` and `before=` from these, never from guessed dates. Both `None` on a resolved market means it has no order book: read its trades and candles from `open_time` to `close_time` instead.
 - **`collection_tier`**: `"polled"` marks a quieter market whose book was recorded as a snapshot every minute or slower instead of every update. Its data is real but coarser.
 
 Series slugs by family:

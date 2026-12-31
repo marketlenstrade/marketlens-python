@@ -123,8 +123,9 @@ def test_coverage_gap_rule():
     assert _coverage_gap(collapsed, T_OPEN + 60_000, T_OPEN + 120_000) is None
     assert _effective_window(collapsed, T_OPEN + 60_000, T_OPEN + 120_000) == (T_OPEN + 60_000, T_OPEN + 120_000)
     assert _effective_window(_mk(), T_OPEN - 5, T_CLOSE + 5) == (T_OPEN, T_CLOSE)
-    # Null start is unknown-or-none, never proof of absence: the stream decides.
-    assert _coverage_gap(_mk(data_start=None), T_OPEN, T_CLOSE) is None
+    # Null start: no order book once resolved, unknown while open.
+    assert _coverage_gap(_mk(data_start=None), T_OPEN, T_CLOSE) == "no order book"
+    assert _coverage_gap(_mk(status="active", data_start=None), T_OPEN, T_CLOSE) is None
     # Coverage entirely after the window.
     assert _coverage_gap(_mk(data_start=T_CLOSE + 1, data_end=T_CLOSE + 9), T_OPEN, T_CLOSE) == "no coverage in window"
     # Coverage entirely before the window.
@@ -191,13 +192,15 @@ def test_uncovered_market_is_skipped_and_listed(mock_api, client, status_lines):
     covered = _m("m-ok", data_start=T_OPEN - 5, data_end=T_CLOSE + 5)
     # Coverage entirely after this market's window portion: positive evidence.
     gone = _m("m-gone", data_start=T_CLOSE + 60_000, data_end=T_CLOSE + 90_000)
-    # Unstamped (null start): must NOT be skipped up front; its stream decides.
-    unstamped = _m("m-unstamped", data_start=None, data_end=None)
+    # Fields left out (older server): must NOT be skipped up front; its stream decides.
+    unstamped = _m("m-unstamped")
+    # Null on a resolved market: no order book. No history route either.
+    bookless = _m("m-bookless", data_start=None, data_end=None)
     late = _m("m-late", open_time=T_CLOSE, close_time=T_CLOSE + 300_000, resolved_at=T_CLOSE + 300_000,
               data_start=T_CLOSE + 120_000, data_end=T_CLOSE + 300_000)
     # No history route for m-gone: fetching it would be an unmocked request,
     # which respx rejects, so the skip is proven by the run passing.
-    routes = _series_mocks(mock_api, [covered, gone, unstamped, late], {
+    routes = _series_mocks(mock_api, [covered, gone, unstamped, bookless, late], {
         "m-ok": [_SNAP],
         "m-unstamped": [],
         "m-late": [{**_SNAP, "t": T_CLOSE + 120_000}],
@@ -207,9 +210,10 @@ def test_uncovered_market_is_skipped_and_listed(mock_api, client, status_lines):
                              initial_cash=1000, progress=False)
 
     reasons = {sk.market_id: sk.reason for sk in result.skipped}
-    assert reasons == {"m-gone": "no coverage in window", "m-unstamped": "no events in window"}
-    assert result.markets_skipped == 2
-    assert result.summary()["markets_skipped"] == 2
+    assert reasons == {"m-gone": "no coverage in window", "m-unstamped": "no events in window",
+                       "m-bookless": "no order book"}
+    assert result.markets_skipped == 3
+    assert result.summary()["markets_skipped"] == 3
     # The unstamped market was fetched, the late-starting one replayed as is.
     assert routes["m-unstamped"].call_count == 1
     # The route's after is exclusive; an event at the market's first ms is kept, as offline.
@@ -217,7 +221,7 @@ def test_uncovered_market_is_skipped_and_listed(mock_api, client, status_lines):
     assert routes["m-late"].call_count == 1
     gone_row = next(sk for sk in result.skipped if sk.market_id == "m-gone")
     assert gone_row.open_time == T_OPEN and gone_row.data_start == T_CLOSE + 60_000
-    assert "Skipped 2 of 4 markets for 'BTC Up or Down 5m': no coverage in window (1), no events in window (1)" in status_lines
+    assert "Skipped 3 of 5 markets for 'BTC Up or Down 5m': no coverage in window (1), no order book (1), no events in window (1)" in status_lines
     assert not any("partially" in l for l in status_lines)
 
 
@@ -444,6 +448,17 @@ def test_mcp_error_dict_carries_coverage_and_hint(mock_api, client):
     assert "9" in out["hint"]
 
 
+def test_mcp_hint_for_a_market_with_no_book():
+    pytest.importorskip("mcp")
+    from marketlens.exceptions import HistoryWindowError
+    from marketlens.mcp import _runner
+
+    none = DataNotAvailableError(404, "DATA_NOT_AVAILABLE", "x", {"requested_at": 5, "coverage": {"data_start": None}})
+    assert "get_trades" in _runner._error_payload(none)["hint"]
+    wall = HistoryWindowError(403, "HISTORY_WINDOW_EXCEEDED", "x", {"window_start": 5})
+    assert "hint" not in _runner._error_payload(wall)
+
+
 def test_mcp_book_view_notes_a_forward_book():
     from marketlens.mcp import _format as fmt
 
@@ -654,3 +669,17 @@ def test_replay_ends_at_the_platform_resolution():
     assert _coverage_gap(early, T_CLOSE - 50_000, None) == "no coverage in window"
     unknown = _mk(data_start=T_OPEN, data_end=T_CLOSE - 30_000, platform_resolved_at=None)
     assert _stream_window(unknown, None, None) == (T_OPEN, T_CLOSE - 30_000)
+
+
+def test_older_markets_take_one_line_however_many_series(mock_api, client, status_lines):
+    page = lambda rows: httpx.Response(200, json={"data": rows, "meta": {"cursor": None, "has_more": False}})
+    slugs = [f"coin-{i}" for i in range(3)]
+    for i, slug in enumerate(slugs):
+        mock_api.get(f"/markets/{slug}").mock(return_value=httpx.Response(404, json={"error": {"code": "MARKET_NOT_FOUND", "message": ""}}))
+        mock_api.get(f"/series/{slug}").mock(return_value=httpx.Response(200, json={
+            **SAMPLE_SERIES, "id": f"s-{i}", "platform_series_id": slug, "title": f"S{i}", "is_rolling": True}))
+        mock_api.get("/markets", params={"series_id": f"s-{i}"}).mock(return_value=page([
+            _m(f"m-{i}-{j}", series_id=f"s-{i}", series_title=f"S{i}", data_start=None, data_end=None) for j in range(4)]))
+    result = client.backtest(_Noop(), slugs, after=T_OPEN, before=T_CLOSE, initial_cash=1000, progress=False)
+    assert result.markets_skipped == 12
+    assert [l for l in status_lines if not l.startswith("Resolving")] == ["Skipped 12 markets in 3 series: no order book"]

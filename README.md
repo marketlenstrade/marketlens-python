@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.marketlenstrade/marketlens -->
 
-Polymarket historical data and backtesting in Python. Marketlens records every order book update on Polymarket, tick by tick, and serves the history as L2 snapshots and deltas, trades, and candles, then replays it through an execution-realistic backtesting engine and hands you the results as metrics and DataFrames. Write a `Strategy`, point it at a market or series, and know whether it makes money.
+Polymarket historical data and backtesting in Python. Marketlens records every order book update on Polymarket, tick by tick, and serves the history as L2 snapshots and deltas, trades, and candles, then replays it through an execution-realistic backtesting engine and hands you the results as metrics and DataFrames. Write a `Strategy`, point it at a market or series, and know whether it makes money. Order books start 2026-03-01, later for some kinds of markets; trades and candles can reach further back.
 
 [PyPI](https://pypi.org/project/marketlens/) · [Documentation](https://marketlens.trade/docs?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) · [Changelog](CHANGELOG.md)
 
@@ -10,7 +10,7 @@ Polymarket historical data and backtesting in Python. Marketlens records every o
 pip install marketlens
 ```
 
-Python 3.10+. Get a free API key at [marketlens.trade](https://marketlens.trade/?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) and export it as `MARKETLENS_API_KEY`. Order book history starts 2026-03-01; a free key reads markets open in the last 7 days, with 2M data rows once. Pro reads the full archive for $39/mo; Archive is $149 once for 10B data rows that never expire, no subscription.
+Python 3.10+. Get a free API key at [marketlens.trade](https://marketlens.trade/?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) and export it as `MARKETLENS_API_KEY`. A free key reads markets open in the last 7 days, with 2M data rows once. Pro reads the full archive for $39/mo; Archive is $149 once for 10B data rows that never expire, no subscription.
 
 ## Quickstart
 
@@ -360,7 +360,7 @@ Execution `ctx` provides `buy_yes()`, `sell_yes()`, `buy_no()`, `sell_no()`, `ca
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `resolution` | `"1m"` | Bar cadence: `1m` to `1d` for `price="mid"`, `1s` to `1d` for `price="close"` |
-| `price` | `"mid"` | Bar price: `"mid"` (order book metrics) or `"close"` (trade candles) |
+| `price` | `"mid"` | Bar price: `"mid"` (order book metrics) or `"close"` (trade candles, also for markets with no order book) |
 | `fill` | `"next"` | Fill at the next bar's mid (no look-ahead), or `"close"` (same bar) |
 | `slippage_bps` | `0` | Price penalty per fill; `5` is a realistic starting point |
 
@@ -382,7 +382,7 @@ All numeric fields (prices, sizes, volumes, fees, statistics) are `float`, with 
 | `client.reference` | `candles()` `trades()` | [Reference Prices](https://marketlens.trade/docs/reference-prices?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) |
 | `client.exports` | `download()` `download_series()` `download_market_bars()` `download_market_bars_batch()` | [Exports](https://marketlens.trade/docs/exports?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) |
 
-Every `Market` carries `data_start` and `data_end`, the span in which it was live in our data (`data_end` is `None` while it is still open on the platform). `DataNotAvailableError` (a `NotFoundError`) carries `requested_at`, `data_start`, `data_end`, and `collection_tier`.
+Every `Market` carries `data_start` and `data_end`, the span in which it was live in our data (`data_end` is `None` while it is still open on the platform). A resolved market whose `data_start` is `None` has no order book; read its trades and candles from `open_time` to `close_time`. `DataNotAvailableError` (a `NotFoundError`) carries `requested_at`, `data_start`, `data_end`, and `collection_tier`.
 
 Async: use `AsyncMarketLens`, every method has an async counterpart. See also [Pagination](https://marketlens.trade/docs/pagination?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python) and [Errors & Rate Limits](https://marketlens.trade/docs/errors?utm_source=github&utm_medium=repo&utm_campaign=marketlens-python).
 

@@ -47,8 +47,8 @@ class Market(BaseModel):
     subtype: str | None = None
     underlying: str | None = None
     # "streamed" = full snapshot + delta chain; "polled" = periodic REST
-    # snapshots only (no deltas); None = collected before tiers existed
-    # (streamed fidelity).
+    # snapshots only (no deltas); None = no order book when data_start is None
+    # too, else collected before tiers existed (streamed fidelity).
     collection_tier: str | None = None
     # When the predicted real-world event happens (ms epoch), e.g. game
     # kickoff. Sports/esports only; the platform populates it after listing.
@@ -65,7 +65,10 @@ class Market(BaseModel):
     # The span in which the market was live in our data (ms epoch): the
     # first non-empty book (not before open_time, except on games) to the platform's
     # resolution or the last non-empty book; data_end is None while the
-    # market is still open. Both None against servers that predate them.
+    # market is still open. They describe the order book only: data_start None
+    # on a resolved market means it has none, though it can have trades and
+    # candles (read those from open_time to close_time). Older servers leave
+    # both out.
     data_start: int | None = None
     data_end: int | None = None
     # From here to data_end every book change is recorded; before it, or when

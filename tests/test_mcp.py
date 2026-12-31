@@ -279,6 +279,17 @@ def test_metrics_include_order_and_reject_counts():
     assert m["total_orders"] == 3 and m["cash_rejected"] == 7
 
 
+def test_runner_takes_an_imported_alpha_strategy(tmp_path):
+    from marketlens.mcp import _runner
+
+    code = tmp_path / "s.py"
+    code.write_text("from marketlens.backtest import AlphaStrategy\n"
+                    "class Mine(AlphaStrategy):\n    pass\n")
+    assert _runner._load_strategy(str(code), None).__name__ == "Mine"
+    kwargs = _runner._config_kwargs({"initial_cash": 1, "resolution": "5m", "price": "close"})
+    assert (kwargs["resolution"], kwargs["price"]) == ("5m", "close")
+
+
 def test_warnings_flag_degenerate_runs():
     from types import SimpleNamespace
     from marketlens.mcp import _runner

@@ -93,7 +93,8 @@ class SkippedMarket(BaseModel):
     """A market inside the backtest window that contributed no events.
 
     ``reason``: "outside window" (its life misses the window), "no coverage
-    in window" (its data span misses the window), "no events in window",
+    in window" (its data span misses the window), "no order book" (trades and
+    candles only), "no events in window",
     "no history file", "market not resolved yet" (history files are built
     after a market resolves), "export pending", "export failed", or "bar
     export not built". ``data_start`` / ``data_end`` are the market's data span

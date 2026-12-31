@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from marketlens import MarketLens
-from marketlens.exceptions import MarketLensError
+from marketlens.exceptions import DataNotAvailableError, MarketLensError
 
 from marketlens.mcp import _format as fmt
 
@@ -64,8 +64,9 @@ slug like "btc-up-or-down-5m".
 Timestamps (after / before / at): epoch ms or an ISO 8601 string like
 "2026-03-01T12:00:00Z".
 
-Coverage: history runs from 2026-03-01 up to roughly 3 hours ago; the most
-recent few hours are not built yet, so keep windows within that range. A free
+Coverage: order books start on 2026-03-01, later for some series. Trades and
+candles can reach further back. Order book history and backtests run up to
+roughly 3 hours ago; the most recent few hours are not built yet. A free
 account reads markets open in the last 7 days (an older market errors with the
 range it can read) and has a one time row allowance. Choose the period the
 question needs, not the period that is free. If your answer covers less because
@@ -76,7 +77,9 @@ https://marketlens.trade/console/billing?checkout=archive (Archive, $149 once fo
 Every market from get_market / search_markets carries data_start and data_end,
 the span in which it was live in our data (data_end is null while it is
 still open on the platform), so choose windows from those instead of
-guessing. get_orderbook answers inside the market's live span: the latest
+guessing. data_start null on a resolved market means it has no order book: use
+its open_time and close_time as the window for get_trades and get_candles.
+get_orderbook answers inside the market's live span: the latest
 book at or before `at`, the book at data_end for a later `at`, and for an
 `at` before data_start the book at data_start with nearest="after" and a
 later as_of, so check `nearest` before treating the book as the state at `at`. A backtest lists markets it could not replay under
@@ -126,8 +129,9 @@ def _coverage_hint(exc: Any) -> str:
         )
     if start is None:
         return (
-            "No live order book was ever recorded for this market, so it has no "
-            "book, trades or candles; pick a market whose data_start is set."
+            "This market has no order book. get_trades and get_candles may still "
+            "have data between its open_time and close_time. For an order book, "
+            "pick a market whose data_start is set."
         )
     return f"This market's data runs {start} to {end or 'now (still open)'}."
 
@@ -150,7 +154,8 @@ def _safe(fn: Callable) -> Callable:
             details = getattr(exc, "details", None)
             if isinstance(details, dict) and details:
                 out.update(details)
-                out["hint"] = _coverage_hint(exc)
+                if isinstance(exc, DataNotAvailableError):
+                    out["hint"] = _coverage_hint(exc)
             return out
 
     return wrapper
@@ -469,6 +474,8 @@ def build_server() -> FastMCP:
         auto_merge: bool = True,
         strategy_class: str | None = None,
         data_dir: str | None = None,
+        resolution: _CandleRes = "1m",
+        price: Literal["mid", "close"] = "mid",
         save: bool = True,
         artifacts_dir: str = _DEFAULT_ARTIFACTS,
         label: str = "backtest",
@@ -489,8 +496,9 @@ def build_server() -> FastMCP:
         applies when queue_position is False; queue_position instead models fill
         priority from the order queue. auto_merge (default True) nets matched
         YES+NO pairs back to cash after each fill; set it False to hold the two
-        legs independently. Use compare_backtests to score several strategies
-        over one window.
+        legs independently. resolution and price apply only to an AlphaStrategy;
+        price="close" also runs on markets with no order book. Use
+        compare_backtests to score several strategies over one window.
         """
         if os.environ.get("MARKETLENS_MCP_DISABLE_BACKTEST", "").strip().lower() in {
             "1", "true", "yes", "on",
@@ -530,6 +538,8 @@ def build_server() -> FastMCP:
             "queue_position": queue_position,
             "auto_merge": auto_merge,
             "data_dir": data_dir,
+            "resolution": resolution,
+            "price": price,
             "save": save,
             "artifact_path": str(artifacts / label),
         }
@@ -736,6 +746,13 @@ Rules:
 - Unsold positions settle at resolution ($1 win / $0 lose). win_rate, profit_factor and
   expectancy are per traded market, net of fees, however the position ended.
 - Taker fills pay shares * rate * price * (1 - price) at the market's last rate; makers pay 0.
+
+Bars instead of the book: subclass marketlens.backtest.AlphaStrategy, override
+on_bar(ctx, market, bar) and call ctx.target_weight(w), the signed share of equity to
+hold in YES (negative holds NO, 0 is flat). bar.mid is the bar's price. run_backtest
+takes resolution (default "1m") and price: "mid" reads the order book, "close" reads
+trade candles and also runs on markets with no order book. It fills at the next bar's
+price, not at a quote.
 
 Pass the code as strategy_code to run_backtest (target_id = a market UUID, series slug,
 condition id, or a list for a portfolio; after/before for series).

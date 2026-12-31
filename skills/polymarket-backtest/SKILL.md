@@ -31,7 +31,7 @@ print(r.headers.get("x-rows-remaining"), "of", r.headers.get("x-rows-limit"), "r
 ## 2. What a free account can do
 
 - **2,000,000 data rows, once.** The allowance does not reset. Every order book event, trade or bar the server sends bills one row. Catalog calls (`client.markets`, `client.events`, `client.series` list and get) bill nothing, so explore freely.
-- **Markets from the last 7 days only.** A market whose data ended earlier raises `HistoryWindowError`. Order book history starts 2026-03-01 on paid plans.
+- **Markets from the last 7 days only.** A market whose data ended earlier raises `HistoryWindowError`. On paid plans order books start 2026-03-01, later for some series; trades and candles can reach further back.
 - **Only resolved markets replay.** History files are built after a market resolves, usually within 2 hours. An open market is skipped with the reason `market not resolved yet`. Pick markets that resolved at least 3 hours ago.
 
 Measured row costs (free keys, 2026-11-23). Use them to size a run before you start it:
@@ -254,6 +254,7 @@ print(result.summary())
 | `FreeAllowanceExhaustedError`, `IncompleteExportError` | the one time row allowance is spent | stop and tell the user; files already in `data_dir` still replay free |
 | `ValueError: ... has multiple subtypes` | a sports slug without `subtype` | pass `subtype="moneyline"` (or `spread`, `total`) |
 | skipped: `market not resolved yet` or `export pending` | no history file yet | choose markets resolved at least 3 hours ago |
+| skipped: `no order book` | the market has trades and candles at most | choose markets with `data_start` set, or run an `AlphaStrategy` with `price="close"` |
 | `total_trades` is 0 | nothing fired or filled | print the bars from step 3 and check the entry condition against them |
 | `httpx.HTTPStatusError` 504 during a download | the file store timed out | rerun with the same `data_dir`; finished files are kept |
 

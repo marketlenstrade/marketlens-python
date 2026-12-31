@@ -145,16 +145,18 @@ def _coverage_gap(market: Market, after_ms: int | None, before_ms: int | None) -
 
     Decided from metadata only: the market's life intersected with the user
     window (the clamp the streams apply) and the data span the server
-    reports. A null ``data_start`` is unknown, never proof of absence, so
-    the stream decides; a market whose data starts inside the window is
-    replayed as is.
+    reports. A null ``data_start`` on a resolved market means no order book.
+    On an open market, or left out by an older server, it is unknown and the
+    stream decides. A market whose data starts inside the window is replayed
+    as is.
     """
     lo, hi = _effective_window(market, after_ms, before_ms)
     if lo is not None and hi is not None and hi <= lo:
         return "outside window"
     start, end = market.data_start, _data_end(market)
     if start is None:
-        return None
+        known = market.status == "resolved" and "data_start" in market.model_fields_set
+        return _NO_BOOK if known else None
     if hi is not None and start >= hi:
         return "no coverage in window"
     if end is not None and lo is not None and end <= lo:
@@ -171,6 +173,7 @@ _EPS_SHARE = 1e-4  # half a tick on shares (4 d.p.)
 _PREWARM_MAX_WORKERS = 4
 _STOP = object()
 _WINDOW_SKIP = "outside the free 7 day window"
+_NO_BOOK = "no order book"
 
 
 def _prewarm_streams(
@@ -371,6 +374,9 @@ class BacktestConfig:
 
 class _EngineCore:
     """Shared logic for sync and async engines."""
+
+    # Why a market with no order book is skipped; None replays it.
+    _no_book_reason: str | None = _NO_BOOK
 
     def __init__(self, strategy: Strategy, config: BacktestConfig | None = None) -> None:
         self._strategy = strategy
@@ -591,13 +597,15 @@ class _EngineCore:
         Coverage is metadata about when collection ran, never price data, so
         this only decides which markets to replay; the replay itself and the
         per-market windows are unchanged. Markets from a server that predates
-        the data span (both bounds None) are never skipped.
+        the data span (both bounds left out) are never skipped for it.
         """
         after_ms = _coerce_timestamp(after)
         before_ms = _coerce_timestamp(before)
         kept: list[Market] = []
         for m in markets:
             reason = _coverage_gap(m, after_ms, before_ms)
+            if reason == _NO_BOOK:
+                reason = self._no_book_reason
             if reason is None:
                 kept.append(m)
                 continue
@@ -667,6 +675,13 @@ class _EngineCore:
             g = groups.setdefault(sid, {"reasons": {}, "ids": [], "label": (m.series_title or m.underlying if m is not None else None) or sid})
             g["reasons"][sk.reason] = g["reasons"].get(sk.reason, 0) + 1
             g["ids"].append(sk.market_id)
+        # Older markets hold trades and candles only: one line, however many series.
+        bookless = [sid for sid, g in groups.items() if set(g["reasons"]) == {self._no_book_reason}]
+        if len(bookless) > 1:
+            ids = [i for sid in bookless for i in groups.pop(sid)["ids"]]
+            self._announced.update(ids)
+            if self._announce:
+                _prep_status(f"Skipped {len(ids)} markets in {len(bookless)} series: {self._no_book_reason}")
         for sid, g in groups.items():
             total = sum(1 for m in self._resolved_markets.values() if (m.series_id or m.id) == sid)
             self._announced.update(g["ids"])
@@ -693,6 +708,10 @@ class _EngineCore:
         if not self._announce or str(target) in self._reported_targets:
             return
         self._reported_targets.add(str(target))
+        sid = self._target_series.get(str(target))
+        if sid and any(sk.reason == self._no_book_reason and self._market_series.get(mid) == sid
+                       for mid, sk in self._skipped.items()):
+            return  # it holds markets, only no book: the skip line says so
         parts = [f"No markets for '{target}' between {_fmt_ts(after)} and {_fmt_ts(before)}"]
         if cov is not None and cov.data_start is not None:
             parts.append(
@@ -2447,6 +2466,11 @@ class AlphaBacktestEngine(BacktestEngine):
         alpha = config or AlphaConfig()
         alpha.validate()
         self._alpha = alpha
+        # Close bars come from trades and need no book.
+        self._no_book_reason = (
+            None if alpha.price == "close"
+            else f'{_NO_BOOK} (price="close" replays it from candles)'
+        )
         # Map onto a BacktestConfig so _EngineCore's portfolio / fee model /
         # auto-merge setup is reused unchanged. Microstructure knobs are pinned
         # off — they have no meaning at bar cadence.
